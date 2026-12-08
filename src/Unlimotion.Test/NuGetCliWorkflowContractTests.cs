@@ -5,27 +5,37 @@ namespace Unlimotion.Test;
 
 public sealed class NuGetCliWorkflowContractTests
 {
-    [Test]
-    public async Task ReleaseTag_IsPassedToPowerShellAsEnvironmentData()
-    {
-        var workflowPath = PlatformShellProjectContracts.GetRepositoryPath(".github/workflows/nuget-cli.yml");
-        var workflow = await File.ReadAllTextAsync(workflowPath);
+    private static Task<string> Read(string path) =>
+        File.ReadAllTextAsync(PlatformShellProjectContracts.GetRepositoryPath(path));
 
-        await Assert.That(workflow).Contains("RELEASE_TAG: ${{ github.event.release.tag_name }}");
-        await Assert.That(workflow).Contains("$tag = $env:RELEASE_TAG");
-        await Assert.That(workflow).DoesNotContain("$tag = '${{ github.event.release.tag_name }}'");
+    [Test]
+    public async Task ReleaseTag_IsPassedToTheShellAsEnvironmentData()
+    {
+        var signal = await Read(".github/workflows/nuget-release.yml");
+        var workflow = await Read(".github/workflows/publish-nuget.yml");
+
+        await Assert.That(signal).Contains("types: [published]");
+        await Assert.That(signal).Contains("TAG: ${{ github.event.release.tag_name }}");
+        await Assert.That(signal).Contains("\"$TAG\"");
+        await Assert.That(signal).DoesNotContain("run: ${{");
+        await Assert.That(workflow).Contains("TAG: ${{ needs.plan.outputs.tag }}");
+        await Assert.That(workflow).DoesNotContain("'${{ needs.plan.outputs.tag }}'");
     }
 
     [Test]
-    public async Task ReleaseTag_IsTheOnlyCliPackageVersionSource()
+    public async Task PublishedCli_UsesTheValidatedStableTagVersion()
     {
-        var workflowPath = PlatformShellProjectContracts.GetRepositoryPath(".github/workflows/nuget-cli.yml");
-        var projectPath = PlatformShellProjectContracts.GetRepositoryPath("src/Unlimotion.Cli/Unlimotion.Cli.csproj");
-        var workflow = await File.ReadAllTextAsync(workflowPath);
-        var project = await File.ReadAllTextAsync(projectPath);
+        var plan = await Read("eng/nuget-release/plan.py");
+        var workflow = await Read(".github/workflows/publish-nuget.yml");
+        var project = await Read("src/Unlimotion.Cli/Unlimotion.Cli.csproj");
 
         await Assert.That(project).DoesNotContain("<Version>");
-        await Assert.That(workflow).DoesNotContain("$projectVersion =");
-        await Assert.That(workflow).Contains("-p:PackageVersion=${{ steps.release.outputs.version }}");
+        await Assert.That(plan).Contains("tag, sha = run[\"head_branch\"], run[\"head_sha\"]");
+        await Assert.That(plan).Contains("re.fullmatch(");
+        await Assert.That(plan).Contains("version = match[1]");
+        await Assert.That(plan).Contains("not tag.startswith(\"v\") or release[\"prerelease\"]");
+        await Assert.That(workflow).Contains("STABLE_V_ONLY: 'true'");
+        await Assert.That(workflow).Contains("-p:PackageVersion=${{ needs.plan.outputs.version }}");
+        await Assert.That(workflow).DoesNotContain("secrets.NUGET_API_KEY");
     }
 }
