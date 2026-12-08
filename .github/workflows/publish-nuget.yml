@@ -1,0 +1,289 @@
+name: NuGet Trusted Publishing
+on:
+  workflow_run:
+    workflows: ['NuGet release published']
+    types: [completed]
+  pull_request:
+    paths:
+      - '.github/workflows/publish-nuget.yml'
+      - '.github/workflows/nuget-release.yml'
+      - 'eng/nuget-release/**'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Validate packages or verify the NuGet login without pushing
+        required: true
+        type: choice
+        default: validate
+        options: [validate, verify]
+
+permissions: {}
+env:
+  PACKAGE_IDS: 'Unlimotion.Cli'
+  FRAMEWORK: net10.0
+
+jobs:
+  plan:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'release')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      mode: ${{ steps.select.outputs.mode }}
+      version: ${{ steps.select.outputs.version }}
+      sha: ${{ steps.select.outputs.sha }}
+      tag: ${{ steps.select.outputs.tag }}
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        persist-credentials: false
+    - id: select
+      env:
+        GH_TOKEN: ${{ github.token }}
+        STABLE_V_ONLY: 'true'
+      run: python3 eng/nuget-release/plan.py
+
+  pack:
+    needs: plan
+    if: needs.plan.outputs.mode != 'verify'
+    runs-on: windows-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      files: ${{ steps.preflight.outputs.files }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      OUTPUT: ${{ github.workspace }}/out-nuget
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: ${{ needs.plan.outputs.sha }}
+        persist-credentials: false
+        submodules: recursive
+    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+      with:
+        global-json-file: global.json
+    - name: Prepare local NuGet feed directory
+      shell: pwsh
+      run: New-Item -ItemType Directory -Force artifacts/nuget-local | Out-Null
+
+    - name: Run CLI regression tests
+      shell: pwsh
+      run: >-
+        dotnet run --project src/Unlimotion.Test/Unlimotion.Test.csproj -c Release --
+        --treenode-filter "/*/*/TaskDirectoryResolverTests/*"
+        --maximum-parallel-tests 1 --output Detailed
+
+    - name: Run full regression suite
+      shell: pwsh
+      run: >-
+        dotnet run --project src/Unlimotion.Test/Unlimotion.Test.csproj -c Release --
+        --maximum-parallel-tests 1 --output Detailed
+
+    - name: Build CLI
+      shell: pwsh
+      run: dotnet build src/Unlimotion.Cli/Unlimotion.Cli.csproj -c Release --no-restore -p:PackageVersion=${{ needs.plan.outputs.version }}
+
+    - name: Pack CLI
+      id: pack
+      shell: pwsh
+      run: |
+        $output = $env:OUTPUT
+        New-Item -ItemType Directory -Force $output | Out-Null
+        dotnet pack src/Unlimotion.Cli/Unlimotion.Cli.csproj -c Release --no-build -p:PackageVersion=${{ needs.plan.outputs.version }} -o $output
+        $package = Join-Path $output "Unlimotion.Cli.${{ needs.plan.outputs.version }}.nupkg"
+        if (-not (Test-Path -LiteralPath $package)) {
+          throw "Expected CLI package was not created: $package"
+        }
+
+        "package=$package" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+    - name: Inspect package contract
+      shell: pwsh
+      run: |
+        $package = '${{ steps.pack.outputs.package }}'
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [System.IO.Compression.ZipFile]::OpenRead($package)
+        try {
+          $names = @($archive.Entries | ForEach-Object FullName)
+          $expectedFiles = @(
+            'License.txt',
+            'README.md',
+            'tools/net10.0/any/DotnetToolSettings.xml',
+            'tools/net10.0/any/Unlimotion.Cli.dll',
+            'tools/net10.0/any/Unlimotion.Cli.runtimeconfig.json')
+          $missing = @($expectedFiles | Where-Object { $_ -notin $names })
+          if ($missing.Count -gt 0) {
+            throw "CLI package is missing required entries: $($missing -join ', ')"
+          }
+
+          $nuspec = $archive.Entries | Where-Object FullName -eq 'Unlimotion.Cli.nuspec'
+          if ($null -eq $nuspec) {
+            throw 'CLI package has no Unlimotion.Cli.nuspec.'
+          }
+
+          $reader = [System.IO.StreamReader]::new($nuspec.Open())
+          try {
+            [xml]$manifest = $reader.ReadToEnd()
+          }
+          finally {
+            $reader.Dispose()
+          }
+
+          $metadata = $manifest.package.metadata
+          if ($metadata.id -ne 'Unlimotion.Cli' -or $metadata.version -ne '${{ needs.plan.outputs.version }}') {
+            throw "Unexpected package identity: $($metadata.id) $($metadata.version)"
+          }
+
+          if ($metadata.packageTypes.packageType.name -ne 'DotnetTool') {
+            throw 'CLI package is not marked as a DotnetTool.'
+          }
+        }
+        finally {
+          $archive.Dispose()
+        }
+
+    - name: Install and smoke local package
+      shell: pwsh
+      run: |
+        $toolPath = Join-Path $env:RUNNER_TEMP 'unlimotion-cli-local-tool'
+        $source = Split-Path -Parent '${{ steps.pack.outputs.package }}'
+        dotnet tool install --tool-path $toolPath --add-source $source Unlimotion.Cli --version '${{ needs.plan.outputs.version }}'
+        $cli = Join-Path $toolPath 'unlimotion-cli.exe'
+        & $cli --help
+        $version = & $cli version --format json | ConvertFrom-Json
+        if ($version.packageVersion -ne '${{ needs.plan.outputs.version }}' -or $version.buildKind -ne 'package') {
+          throw "Installed CLI version does not match the package: $($version.packageVersion) / $($version.buildKind)"
+        }
+        $help = & $cli help apply --format json | ConvertFrom-Json
+        if ($help.command -ne 'apply' -or $help.requiredOptions -notcontains '--request') {
+          throw 'Installed CLI apply help is missing its request contract.'
+        }
+        $schemaPath = Join-Path $env:RUNNER_TEMP 'unlimotion-apply-v1.schema.json'
+        $schemaText = (& $cli apply schema --format json) -join "`n"
+        Set-Content -LiteralPath $schemaPath -Value $schemaText -Encoding utf8
+        foreach ($kind in @('set-field', 'add-relation', 'create-task')) {
+          $example = (& $cli apply example $kind --format json) -join "`n"
+          if (-not (Test-Json -Json $example -SchemaFile $schemaPath)) {
+            throw "Installed CLI apply example '$kind' fails its embedded schema."
+          }
+        }
+        $invalidField = (& $cli apply example set-field --format json) -join "`n" | ConvertFrom-Json
+        $invalidField.operations[0].field = 'importance'
+        if (Test-Json -Json ($invalidField | ConvertTo-Json -Depth 20) -SchemaFile $schemaPath -ErrorAction SilentlyContinue) {
+          throw 'Apply schema accepted a non-writable field.'
+        }
+        $invalidRelation = (& $cli apply example add-relation --format json) -join "`n" | ConvertFrom-Json
+        $invalidRelation.operations[0].relation = 'parents'
+        if (Test-Json -Json ($invalidRelation | ConvertTo-Json -Depth 20) -SchemaFile $schemaPath -ErrorAction SilentlyContinue) {
+          throw 'Apply schema accepted an unsupported relation.'
+        }
+        $taskPath = Join-Path $env:RUNNER_TEMP 'unlimotion-cli-empty-tasks'
+        New-Item -ItemType Directory -Path $taskPath -Force | Out-Null
+        $context = & $cli context --tasks $taskPath --format json | ConvertFrom-Json
+        if ($context.tasksPath -ne $taskPath -or $context.sourceKind -ne 'explicitTasks') {
+          throw 'Installed CLI context did not resolve the explicit temporary task directory.'
+        }
+    - name: Check package contracts
+      run: python eng/nuget-release/packages.py validate
+    - name: Compare with existing public versions
+      if: needs.plan.outputs.mode == 'publish'
+      id: preflight
+      run: python eng/nuget-release/packages.py preflight
+    - id: upload
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: nuget-packages-${{ github.run_attempt }}
+        path: out-nuget/*.nupkg
+        # All public packages from this project are regular .nupkg archives.
+        if-no-files-found: error
+
+  verify:
+    if: github.event_name == 'workflow_dispatch' && needs.plan.outputs.mode == 'verify' && github.ref == 'refs/heads/main'
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      id-token: write
+    steps:
+    - name: Verify the NuGet OIDC exchange
+      uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841
+      with:
+        user: Kibnet
+
+  publish:
+    needs: [plan, pack]
+    if: github.event_name == 'workflow_run' && needs.plan.outputs.mode == 'publish' && github.ref == 'refs/heads/main' && needs.pack.outputs.files != '[]'
+    runs-on: ubuntu-latest
+    environment: nuget
+    concurrency:
+      group: nuget-push-${{ needs.plan.outputs.version }}
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        artifact-ids: ${{ needs.pack.outputs.artifact }}
+        path: packages
+        merge-multiple: true
+    - name: Recheck the published release and tag
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ needs.plan.outputs.tag }}
+        SHA: ${{ needs.plan.outputs.sha }}
+      run: |
+        gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.draft == false and .published_at != null' | grep -Fx true
+        test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" = "$SHA"
+    - id: login
+      uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841
+      with:
+        user: Kibnet
+    - name: Push checked packages
+      shell: pwsh
+      env:
+        KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        VERSION: ${{ needs.plan.outputs.version }}
+        FILES: ${{ needs.pack.outputs.files }}
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $true
+        $allowed = @($env:PACKAGE_IDS.Split(' ') | ForEach-Object { "$_.$env:VERSION.nupkg" })
+        foreach ($file in (ConvertFrom-Json -NoEnumerate $env:FILES)) {
+          if ($file -cnotin $allowed) { throw "Unexpected package filename" }
+          dotnet nuget push "packages/$file" --api-key $env:KEY --source https://api.nuget.org/v3/index.json
+        }
+
+  public-check:
+    needs: [plan, pack, publish]
+    if: "!cancelled() && needs.plan.outputs.mode == 'publish' && needs.pack.result == 'success' && (needs.publish.result == 'success' || (needs.publish.result == 'skipped' && needs.pack.outputs.files == '[]'))"
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    env:
+      OUTPUT: ${{ github.workspace }}/nuget-public-check
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        persist-credentials: false
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        artifact-ids: ${{ needs.pack.outputs.artifact }}
+        path: nuget-public-check
+        merge-multiple: true
+    - name: Check every public package
+      run: python eng/nuget-release/packages.py public
+    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+      with:
+        global-json-file: global.json
+    - name: Install public CLI and check help
+      shell: pwsh
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $true
+        $toolPath = Join-Path $env:RUNNER_TEMP 'unlimotion-cli-public-tool'
+        dotnet tool install --tool-path $toolPath Unlimotion.Cli --version $env:VERSION
+        & (Join-Path $toolPath 'unlimotion-cli.exe') --help

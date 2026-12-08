@@ -1,0 +1,13 @@
+name: NuGet release published
+on:
+  release:
+    types: [published]
+permissions: {}
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record published release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: printf 'Published release %s\n' "$TAG"
