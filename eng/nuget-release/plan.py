@@ -11,6 +11,7 @@ event = json.load(open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8"))
 repo = os.environ["GITHUB_REPOSITORY"]
 branch = event["repository"]["default_branch"]
 mode, tag = "validate", ""
+release_id, prerelease = "", ""
 version, sha = "0.0.0-ci." + os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_SHA"]
 if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
     mode = event["inputs"]["mode"]
@@ -44,7 +45,8 @@ elif os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
         fail("Release commit is not on the default branch")
     if api(f"contents/{marker}?ref={sha}")["sha"] != api(f"contents/{marker}?ref=" + os.environ["GITHUB_SHA"])["sha"]:
         fail("Tag predates the accepted release trigger")
+    release_id, prerelease = str(release["id"]), str(release["prerelease"]).lower()
     mode = "publish"
 with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-    for k, v in dict(mode=mode, version=version, sha=sha, tag=tag).items():
+    for k, v in dict(mode=mode, version=version, sha=sha, tag=tag, release_id=release_id, prerelease=prerelease).items():
         print(f"{k}={v}", file=out)

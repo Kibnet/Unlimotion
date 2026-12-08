@@ -34,6 +34,8 @@ jobs:
       version: ${{ steps.select.outputs.version }}
       sha: ${{ steps.select.outputs.sha }}
       tag: ${{ steps.select.outputs.tag }}
+      release_id: ${{ steps.select.outputs.release_id }}
+      prerelease: ${{ steps.select.outputs.prerelease }}
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
@@ -201,8 +203,18 @@ jobs:
         # All public packages from this project are regular .nupkg archives.
         if-no-files-found: error
 
+    - name: Require a complete release plan
+      if: needs.plan.outputs.mode == 'publish'
+      shell: pwsh
+      env:
+        FILES: ${{ steps.preflight.outputs.files }}
+        ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+      run: |
+        if ($env:ARTIFACT_ID -notmatch '^[1-9][0-9]*$' -or $env:FILES -notmatch '^\[.*\]$') { throw 'Incomplete release plan' }
+        $null = ConvertFrom-Json -NoEnumerate $env:FILES
+
   verify:
-    if: github.event_name == 'workflow_dispatch' && needs.plan.outputs.mode == 'verify' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'verify' && needs.plan.outputs.mode == 'verify' && github.ref == 'refs/heads/main'
     needs: plan
     runs-on: ubuntu-latest
     environment: nuget
@@ -226,6 +238,11 @@ jobs:
       id-token: write
       contents: read
     steps:
+    - name: Require this build's artifact ID
+      shell: bash
+      env:
+        ARTIFACT_ID: ${{ needs.pack.outputs.artifact }}
+      run: '[[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]'
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
         artifact-ids: ${{ needs.pack.outputs.artifact }}
@@ -236,8 +253,11 @@ jobs:
         GH_TOKEN: ${{ github.token }}
         TAG: ${{ needs.plan.outputs.tag }}
         SHA: ${{ needs.plan.outputs.sha }}
+        RELEASE_ID: ${{ needs.plan.outputs.release_id }}
+        PRE: ${{ needs.plan.outputs.prerelease }}
       run: |
-        gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.draft == false and .published_at != null' | grep -Fx true
+        gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -e --arg id "$RELEASE_ID" --arg pre "$PRE" '
+          (.id|tostring) == $id and (.prerelease|tostring) == $pre and .draft == false and .published_at != null'
         test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" = "$SHA"
     - id: login
       uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841
@@ -254,12 +274,12 @@ jobs:
         $allowed = @($env:PACKAGE_IDS.Split(' ') | ForEach-Object { "$_.$env:VERSION.nupkg" })
         foreach ($file in (ConvertFrom-Json -NoEnumerate $env:FILES)) {
           if ($file -cnotin $allowed) { throw "Unexpected package filename" }
-          dotnet nuget push "packages/$file" --api-key $env:KEY --source https://api.nuget.org/v3/index.json
+          dotnet nuget push "packages/$file" --api-key $env:KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
         }
 
   public-check:
     needs: [plan, pack, publish]
-    if: "!cancelled() && needs.plan.outputs.mode == 'publish' && needs.pack.result == 'success' && (needs.publish.result == 'success' || (needs.publish.result == 'skipped' && needs.pack.outputs.files == '[]'))"
+    if: "!cancelled() && github.event_name == 'workflow_run' && github.event.workflow_run.event == 'release' && github.ref == 'refs/heads/main' && needs.plan.outputs.mode == 'publish' && needs.pack.result == 'success' && (needs.publish.result == 'success' || (needs.publish.result == 'skipped' && needs.pack.outputs.files == '[]'))"
     runs-on: windows-latest
     permissions:
       contents: read
@@ -270,6 +290,11 @@ jobs:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         persist-credentials: false
+    - name: Require this build's artifact ID
+      shell: bash
+      env:
+        ARTIFACT_ID: ${{ needs.pack.outputs.artifact }}
+      run: '[[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]'
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
         artifact-ids: ${{ needs.pack.outputs.artifact }}
