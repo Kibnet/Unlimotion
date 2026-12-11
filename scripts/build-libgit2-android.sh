@@ -70,6 +70,7 @@ CMAKE_ARGS=(
   -DUSE_SSH="$LIBGIT2_USE_SSH"
   -DUSE_HTTPS="$LIBGIT2_HTTPS_BACKEND"
   -DUSE_BUNDLED_ZLIB=ON
+  -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=FALSE
 )
 
 case "$LIBGIT2_HTTPS_BACKEND" in
@@ -123,6 +124,7 @@ fi
 
 mkdir -p "$EMPTY_PKG_CONFIG_DIR"
 
+# Keep FindPkgConfig from adding the Android prefixes back to the isolated search.
 PKG_CONFIG_LIBDIR="$EMPTY_PKG_CONFIG_DIR" \
 PKG_CONFIG_PATH="" \
   cmake "${CMAKE_ARGS[@]}"
