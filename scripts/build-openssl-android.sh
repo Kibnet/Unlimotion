@@ -82,6 +82,7 @@ export CC="$TOOLCHAIN_DIR/bin/${ANDROID_CLANG_TARGET}${ANDROID_API_LEVEL}-clang"
 export AR="$TOOLCHAIN_DIR/bin/llvm-ar"
 export RANLIB="$TOOLCHAIN_DIR/bin/llvm-ranlib"
 export STRIP="$TOOLCHAIN_DIR/bin/llvm-strip"
+PAGE_ALIGNMENT_FLAGS=(-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384)
 
 if [[ "$(uname -s)" =~ ^(MINGW|MSYS|CYGWIN) ]]; then
   export SHELL="${SHELL:-$(command -v sh)}"
@@ -94,6 +95,8 @@ pushd "$SOURCE_DIR" >/dev/null
 perl ./Configure \
   "$ANDROID_OPENSSL_TARGET" \
   "-D__ANDROID_API__=$ANDROID_API_LEVEL" \
+  -D__BIONIC_NO_PAGE_SIZE_MACRO \
+  "${PAGE_ALIGNMENT_FLAGS[@]}" \
   shared \
   no-tests \
   no-unit-test \
@@ -140,6 +143,7 @@ if [[ "$(uname -s)" =~ ^(MINGW|MSYS|CYGWIN) ]]; then
     -Qunused-arguments \
     -Wall \
     -O3 \
+    "${PAGE_ALIGNMENT_FLAGS[@]}" \
     -Wl,-znodelete \
     -shared \
     -Wl,-Bsymbolic \
@@ -159,6 +163,7 @@ if [[ "$(uname -s)" =~ ^(MINGW|MSYS|CYGWIN) ]]; then
     -Qunused-arguments \
     -Wall \
     -O3 \
+    "${PAGE_ALIGNMENT_FLAGS[@]}" \
     -Wl,-znodelete \
     -shared \
     -Wl,-Bsymbolic \
