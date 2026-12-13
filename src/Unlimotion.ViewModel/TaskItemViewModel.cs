@@ -49,17 +49,26 @@ namespace Unlimotion.ViewModel
             _parentsTasks = new ReadOnlyObservableCollection<TaskItemViewModel>(_parentsTasksSource);
             _blocksTasks = new ReadOnlyObservableCollection<TaskItemViewModel>(_blocksTasksSource);
             _blockedByTasks = new ReadOnlyObservableCollection<TaskItemViewModel>(_blockedByTasksSource);
-            Model = model;
+            if (ProbeCompactStartupObservers)
+                ApplyModel(model);
+            else
+                Model = model;
             Init(taskStorage);
         }
 
         private ITaskStorage _taskStorage = null!;
 
-        public ReactiveCommand<Unit, Unit> SaveItemCommand = null!;        
+        private ReactiveCommand<Unit, Unit>? saveItemCommand;
+        public ReactiveCommand<Unit, Unit> SaveItemCommand
+        {
+            get => GetOrCreateCommand(ref saveItemCommand, CreateSaveItemCommand);
+            set { lock (commandInitializationLock) saveItemCommand = value; }
+        }
 
         private readonly ObservableCollectionExtended<TaskItemViewModel> _containsTasksSource = new();
         private readonly ObservableCollectionExtended<TaskItemViewModel> _parentsTasksSource = new();
-        private readonly IReadOnlyList<RepeaterPatternViewModel> _repeaters = CreateRepeaterTemplates();
+        private IReadOnlyList<RepeaterPatternViewModel>? _repeaters;
+        private object? _repeaterTemplatesLock;
         private readonly ObservableCollectionExtended<TaskItemViewModel> _blocksTasksSource = new();
         private readonly ObservableCollectionExtended<TaskItemViewModel> _blockedByTasksSource = new();
         private readonly ReadOnlyObservableCollection<TaskItemViewModel> _containsTasks;
@@ -95,7 +104,9 @@ namespace Unlimotion.ViewModel
         public string TaskOperationDetails { get; private set; } = string.Empty;
         public bool HasTaskOperationError => !string.IsNullOrEmpty(TaskOperationError);
         public bool HasTaskOperationDetails => !string.IsNullOrEmpty(TaskOperationDetails);
-        public ReactiveCommand<Unit, Unit> ReloadTaskCommand { get; private set; } = null!;
+        private ReactiveCommand<Unit, Unit>? reloadTaskCommand;
+        public ReactiveCommand<Unit, Unit> ReloadTaskCommand =>
+            GetOrCreateCommand(ref reloadTaskCommand, CreateReloadTaskCommand);
         private Task? _sealedPendingSavesTask;
         private bool _isUpdatingFromModel;
         public bool IsHighlighted { get; set; }
@@ -110,6 +121,10 @@ namespace Unlimotion.ViewModel
             get => GetOrCreateCommand(ref setDurationCommands, () => new SetDurationCommands(this));
             set { lock (commandInitializationLock) setDurationCommands = value; }
         }
+        internal static bool ProbeCompactStartupObservers { get; set; }
+        internal static bool ProbeLazyPersistenceCommands { get; set; }
+        internal static bool ProbeMemoizeTitleEmoji { get; set; }
+
         public static TimeSpan DefaultThrottleTime = TimeSpan.FromSeconds(10);
         public static TimeSpan InProgressElapsedRefreshInterval { get; set; } = TimeSpan.FromMinutes(1);
         public static IScheduler? InProgressElapsedRefreshScheduler { get; set; }
@@ -208,27 +223,7 @@ namespace Unlimotion.ViewModel
             _completionCriteriaPropertyChangedSubscription.AddToDispose(this);
             _writeProducerLifetime.AddToDispose(this);
             deferredCommandLifetime.AddToDispose(this);
-            SaveItemCommand = ReactiveCommand.CreateFromTask(async () =>
-            {
-                if (MainWindow?.Settings.IsSourceMutationBlocked == true) return;
-                if (_isMissingFromStorage) return;
-                if (_isReloading)
-                {
-                    lock (_pendingSavesLock) _deferredAutosave = true;
-                    return;
-                }
-                if (_requiresStatusReadBack)
-                    throw new InvalidOperationException(L10n.Get("TaskStatusOutcomeUnknown"));
-                var pendingEditor = CapturePendingEditorState();
-                var revision = pendingEditor?.Revision ?? GetEditableRevision();
-                var snapshot = pendingEditor is { } editor
-                    ? MergeAuthoritativeStateWithPendingLocalFields(Model, editor.Snapshot, editor.Fields)
-                    : TaskItemSnapshot.Clone(Model);
-                await taskStorage.Update(snapshot);
-                MarkEditableRevisionPersisted(revision, pendingEditor?.Fields ?? PendingTaskField.None);
-            }, ObserveSourceAdmission());
-            var saveExceptionSubscription = SaveItemCommand.ThrownExceptions
-                .Subscribe(new ObservableExceptionHandler(NotificationManager));
+            if (!ProbeLazyPersistenceCommands) _ = SaveItemCommand;
             ObserveProperty(nameof(MainWindow), static task => task.MainWindow)
                 .Select(owner => owner is null ? Observable.Return(false) :
                     owner.Settings.WhenAnyValue(settings => settings.IsSourceMutationBlocked))
@@ -245,63 +240,17 @@ namespace Unlimotion.ViewModel
                         ExecuteSaveCommand();
                     }
                 }).AddToDispose(this);
-            ReloadTaskCommand = ReactiveCommand.CreateFromTask(async () => { await ReloadTaskAsync(); },
-                ObserveProperty(nameof(CanReloadTask), static task => task.CanReloadTask));
-            ReloadTaskCommand.AddToDispose(this);
-            ReloadTaskCommand.ThrownExceptions.Subscribe(new ObservableExceptionHandler(NotificationManager)).AddToDispose(this);
+            if (!ProbeLazyPersistenceCommands) _ = ReloadTaskCommand;
 
             NotifyCollectionChangedEventHandler completionCriteriaChangedHandler = (_, __) => OnCompletionCriteriaChanged();
             CompletionCriteria.CollectionChanged += completionCriteriaChangedHandler;
             Disposable.Create(() => CompletionCriteria.CollectionChanged -= completionCriteriaChangedHandler).AddToDispose(this);
             RegisterCompletionCriteriaPropertyChangedSubscription();
 
-            // Пересчитываем emoji текущей задачи и всех потомков при локальном изменении заголовка.
-            ObserveProperty(nameof(Title), static task => task.Title)
-                .Subscribe(_ =>
-                {
-                    RecalculateEmoji();
-                    RefreshDescendantEmojiFields();
-                })
-                .AddToDispose(this);
-
-            ObserveProperty(nameof(Status), static task => task.Status)
-                .Subscribe(_ => RefreshStatusOptions())
-                .AddToDispose(this);
-
-            ObserveProperty(nameof(Status), static task => task.Status)
-                .Skip(1)
-                .Where(_ => CanAutosave)
-                .Subscribe(_ => ExecuteSaveCommand())
-                .AddToDispose(this);
-
-            ObserveProperty(nameof(Status), static task => task.Status)
-                .Select(status => status == DomainTaskStatus.InProgress
-                    ? Observable
-                        .Timer(
-                            TimeSpan.Zero,
-                            InProgressElapsedRefreshInterval,
-                            InProgressElapsedRefreshScheduler ?? RxSchedulers.MainThreadScheduler)
-                        .Select(_ => Unit.Default)
-                    : Observable.Empty<Unit>())
-                .Switch()
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
-                .Subscribe(_ => OnPropertyChanged(nameof(InProgressElapsed)))
-                .AddToDispose(this);
-
-            Observable.CombineLatest(
-                    ObserveProperty(nameof(Status), static task => task.Status),
-                    ObserveProperty(nameof(StartedDateTime), static task => task.StartedDateTime),
-                    static (status, startedDateTime) => (status, startedDateTime))
-                .Where(values => values.Item1 == DomainTaskStatus.InProgress)
-                .ObserveOn(RxSchedulers.MainThreadScheduler)
-                .Subscribe(_ => OnPropertyChanged(nameof(InProgressElapsed)))
-                .AddToDispose(this);
-
-            Observable.Merge(
-                    ObserveProperty(nameof(IsCanBeCompleted), static task => task.IsCanBeCompleted).Select(_ => Unit.Default),
-                    ObserveProperty(nameof(PlannedBeginDateTime), static task => task.PlannedBeginDateTime).Select(_ => Unit.Default))
-                .Subscribe(_ => RefreshStatusOptions())
-                .AddToDispose(this);
+            if (ProbeCompactStartupObservers)
+                InitCompactDisplayObservers();
+            else
+                InitDisplayObservers();
 
             RemoveFunc = async parent =>
             {
@@ -387,7 +336,193 @@ namespace Unlimotion.ViewModel
                 .Subscribe(RegisterRepeaterPropertyChangedSubscription)
                 .AddToDispose(this);
 
-            new CompositeDisposable(saveExceptionSubscription, SaveItemCommand).AddToDispose(this);
+        }
+
+        private void InitDisplayObservers()
+        {
+            // Пересчитываем emoji текущей задачи и всех потомков при локальном изменении заголовка.
+            ObserveProperty(nameof(Title), static task => task.Title)
+                .Subscribe(_ =>
+                {
+                    RecalculateEmoji();
+                    RefreshDescendantEmojiFields();
+                })
+                .AddToDispose(this);
+
+            ObserveProperty(nameof(Status), static task => task.Status)
+                .Subscribe(_ => RefreshStatusOptions())
+                .AddToDispose(this);
+
+            ObserveProperty(nameof(Status), static task => task.Status)
+                .Skip(1)
+                .Where(_ => CanAutosave)
+                .Subscribe(_ => ExecuteSaveCommand())
+                .AddToDispose(this);
+
+            ObserveProperty(nameof(Status), static task => task.Status)
+                .Select(status => status == DomainTaskStatus.InProgress
+                    ? Observable
+                        .Timer(
+                            TimeSpan.Zero,
+                            InProgressElapsedRefreshInterval,
+                            InProgressElapsedRefreshScheduler ?? RxSchedulers.MainThreadScheduler)
+                        .Select(_ => Unit.Default)
+                    : Observable.Empty<Unit>())
+                .Switch()
+                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .Subscribe(_ => OnPropertyChanged(nameof(InProgressElapsed)))
+                .AddToDispose(this);
+
+            Observable.CombineLatest(
+                    ObserveProperty(nameof(Status), static task => task.Status),
+                    ObserveProperty(nameof(StartedDateTime), static task => task.StartedDateTime),
+                    static (status, startedDateTime) => (status, startedDateTime))
+                .Where(values => values.Item1 == DomainTaskStatus.InProgress)
+                .ObserveOn(RxSchedulers.MainThreadScheduler)
+                .Subscribe(_ => OnPropertyChanged(nameof(InProgressElapsed)))
+                .AddToDispose(this);
+
+            Observable.Merge(
+                    ObserveProperty(nameof(IsCanBeCompleted), static task => task.IsCanBeCompleted).Select(_ => Unit.Default),
+                    ObserveProperty(nameof(PlannedBeginDateTime), static task => task.PlannedBeginDateTime).Select(_ => Unit.Default))
+                .Subscribe(_ => RefreshStatusOptions())
+                .AddToDispose(this);
+        }
+
+        private void InitCompactDisplayObservers()
+        {
+            var source = (INotifyPropertyChanged)this;
+            var title = Title;
+            var status = Status;
+            var canComplete = IsCanBeCompleted;
+            var plannedBegin = PlannedBeginDateTime;
+            var started = StartedDateTime;
+            var clock = new SerialDisposable();
+            var changes = new CompositeDisposable(clock);
+            var mainScheduler = RxSchedulers.MainThreadScheduler;
+            var gate = new object();
+            var disposed = false;
+
+            source.PropertyChanged += OnDisplayPropertyChanged;
+            Disposable.Create(() =>
+            {
+                lock (gate) disposed = true;
+                source.PropertyChanged -= OnDisplayPropertyChanged;
+                changes.Dispose();
+            }).AddToDispose(this);
+
+            RefreshTitle();
+            RefreshStatusOptions();
+            ConfigureClock();
+            if (status == DomainTaskStatus.InProgress) ScheduleElapsedRefresh();
+
+            void RefreshTitle()
+            {
+                RecalculateEmoji();
+                RefreshDescendantEmojiFields();
+            }
+
+            void OnDisplayPropertyChanged(object? _, PropertyChangedEventArgs args)
+            {
+                var property = args.PropertyName;
+                if (property is not (null or "" or nameof(Title) or nameof(Status) or nameof(StartedDateTime)
+                    or nameof(IsCanBeCompleted) or nameof(PlannedBeginDateTime))) return;
+
+                lock (gate)
+                {
+                    if (disposed) return;
+                    var all = string.IsNullOrEmpty(property);
+                    if ((all || property == nameof(Title)) && !string.Equals(title, Title, StringComparison.Ordinal))
+                    {
+                        title = Title;
+                        RefreshTitle();
+                    }
+
+                    var statusChanged = (all || property == nameof(Status)) && status != Status;
+                    if (statusChanged)
+                    {
+                        status = Status;
+                        RefreshStatusOptions();
+                        if (CanAutosave) ExecuteSaveCommand();
+                        ConfigureClock();
+                        if (status == DomainTaskStatus.InProgress) ScheduleElapsedRefresh();
+                    }
+
+                    if ((all || property == nameof(StartedDateTime)) && started != StartedDateTime)
+                    {
+                        started = StartedDateTime;
+                        if (status == DomainTaskStatus.InProgress) ScheduleElapsedRefresh();
+                    }
+
+                    if ((all || property == nameof(IsCanBeCompleted)) && canComplete != IsCanBeCompleted)
+                    {
+                        canComplete = IsCanBeCompleted;
+                        RefreshStatusOptions();
+                    }
+
+                    if ((all || property == nameof(PlannedBeginDateTime)) && plannedBegin != PlannedBeginDateTime)
+                    {
+                        plannedBegin = PlannedBeginDateTime;
+                        RefreshStatusOptions();
+                    }
+                }
+            }
+
+            void ConfigureClock()
+            {
+                clock.Disposable = status == DomainTaskStatus.InProgress
+                    ? Observable.Timer(TimeSpan.Zero, InProgressElapsedRefreshInterval,
+                            InProgressElapsedRefreshScheduler ?? mainScheduler)
+                        .ObserveOn(mainScheduler)
+                        .Subscribe(_ => OnPropertyChanged(nameof(InProgressElapsed)))
+                    : null;
+            }
+
+            void ScheduleElapsedRefresh()
+            {
+                var scheduled = new SingleAssignmentDisposable();
+                changes.Add(scheduled);
+                scheduled.Disposable = mainScheduler.Schedule(() =>
+                {
+                    try { OnPropertyChanged(nameof(InProgressElapsed)); }
+                    finally { changes.Remove(scheduled); }
+                });
+            }
+        }
+
+        private ReactiveCommand<Unit, Unit> CreateSaveItemCommand()
+        {
+            var command = ReactiveCommand.CreateFromTask(SaveItemAsync, ObserveSourceAdmission());
+            deferredCommandLifetime.Add(command.ThrownExceptions.Subscribe(new ObservableExceptionHandler(NotificationManager)));
+            return command;
+        }
+
+        private async Task SaveItemAsync()
+        {
+            if (MainWindow?.Settings.IsSourceMutationBlocked == true) return;
+            if (_isMissingFromStorage) return;
+            if (_isReloading)
+            {
+                lock (_pendingSavesLock) _deferredAutosave = true;
+                return;
+            }
+            if (_requiresStatusReadBack)
+                throw new InvalidOperationException(L10n.Get("TaskStatusOutcomeUnknown"));
+            var pendingEditor = CapturePendingEditorState();
+            var revision = pendingEditor?.Revision ?? GetEditableRevision();
+            var snapshot = pendingEditor is { } editor
+                ? MergeAuthoritativeStateWithPendingLocalFields(Model, editor.Snapshot, editor.Fields)
+                : TaskItemSnapshot.Clone(Model);
+            await _taskStorage.Update(snapshot);
+            MarkEditableRevisionPersisted(revision, pendingEditor?.Fields ?? PendingTaskField.None);
+        }
+
+        private ReactiveCommand<Unit, Unit> CreateReloadTaskCommand()
+        {
+            var command = ReactiveCommand.CreateFromTask(async () => { await ReloadTaskAsync(); },
+                ObserveProperty(nameof(CanReloadTask), static task => task.CanReloadTask));
+            deferredCommandLifetime.Add(command.ThrownExceptions.Subscribe(new ObservableExceptionHandler(NotificationManager)));
+            return command;
         }
 
         private void RegisterRepeaterPropertyChangedSubscription(RepeaterPatternViewModel? repeater)
@@ -707,11 +842,13 @@ namespace Unlimotion.ViewModel
                     Repeater = Repeater?.Model!,
                 };
             }
-            set
-            {
-                Id = value.Id;
-                Update(value);
-            }
+            set => ApplyModel(value);
+        }
+
+        private void ApplyModel(TaskItem model)
+        {
+            Id = model.Id;
+            Update(model);
         }
 
         public string Id { get; set; } = "";
@@ -738,8 +875,24 @@ namespace Unlimotion.ViewModel
         public ObservableCollection<TaskCompletionCriterion> CompletionCriteria { get; set; } = new();
         public long CompletionCriterionFocusRequestVersion { get; private set; }
         public string? CompletionCriterionFocusTargetId { get; private set; }
-        public ObservableCollection<TaskStatusOption> StatusOptions { get; } =
-            new(Enum.GetValues<DomainTaskStatus>().Select(TaskStatusOption.CreateTransitionOption));
+        private ObservableCollection<TaskStatusOption>? _statusOptions;
+
+        public ObservableCollection<TaskStatusOption> StatusOptions
+        {
+            get
+            {
+                lock (commandInitializationLock)
+                {
+                    if (_statusOptions != null) return _statusOptions;
+
+                    var options = new ObservableCollection<TaskStatusOption>(
+                        Enum.GetValues<DomainTaskStatus>().Select(TaskStatusOption.CreateTransitionOption));
+                    UpdateStatusOptions(options);
+                    _statusOptions = options;
+                    return options;
+                }
+            }
+        }
         public IEnumerable<TaskStatusOption> AvailableStatusTransitionOptions =>
             StatusOptions.Where(option => option.Status != Status);
         public TaskStatusOption StatusOption
@@ -755,7 +908,7 @@ namespace Unlimotion.ViewModel
                 _ = TrySelectStatusOptionAsync(value.Status);
             }
         }
-        public string StatusTitle => StatusOption.Title;
+        public string StatusTitle => TaskStatusOption.Find(Status).Title;
         public string StatusToolTip => StatusTitle;
         public string ArchiveCommandTitle => L10n.Get(
             Status == DomainTaskStatus.Archived ? "Unarchive" : "Archive");
@@ -910,7 +1063,24 @@ namespace Unlimotion.ViewModel
         public string TitleWithoutEmoji => EmojiTextHelper.RemoveEmoji(Title, trimStart: true);
 
 
-        public string Emoji => EmojiTextHelper.ExtractEmoji(Title);
+        private sealed record TitleEmoji(string Title, string Emoji);
+        private TitleEmoji? titleEmoji;
+
+        public string Emoji
+        {
+            get
+            {
+                var title = Title;
+                if (!ProbeMemoizeTitleEmoji) return EmojiTextHelper.ExtractEmoji(title);
+
+                var cached = Volatile.Read(ref titleEmoji);
+                if (cached is not null && cached.Title == title) return cached.Emoji;
+
+                var emoji = EmojiTextHelper.ExtractEmoji(title);
+                Volatile.Write(ref titleEmoji, new TitleEmoji(title, emoji));
+                return emoji;
+            }
+        }
 
         public string OnlyTextTitle => EmojiTextHelper.RemoveEmoji(Title);
 
@@ -954,24 +1124,26 @@ namespace Unlimotion.ViewModel
 
         public string? RepeaterListMarkerToolTip => IsHaveRepeater ? Repeater!.Title : null;
 
-        public IReadOnlyList<RepeaterPatternViewModel> Repeaters => _repeaters;
+        public IReadOnlyList<RepeaterPatternViewModel> Repeaters =>
+            LazyInitializer.EnsureInitialized(ref _repeaters, ref _repeaterTemplatesLock, CreateRepeaterTemplates);
 
         public RepeaterPatternViewModel SelectedRepeaterTemplate
         {
             get
             {
+                var templates = Repeaters;
                 var repeater = Repeater;
                 if (repeater == null || repeater.Type == RepeaterType.None)
                 {
-                    return _repeaters[0];
+                    return templates[0];
                 }
 
                 if (repeater.Type == RepeaterType.Weekly)
                 {
-                    return IsExactWorkDays(repeater) ? _repeaters[2] : _repeaters[3];
+                    return IsExactWorkDays(repeater) ? templates[2] : templates[3];
                 }
 
-                return _repeaters.FirstOrDefault(template => template.Type == repeater.Type) ?? _repeaters[0];
+                return templates.FirstOrDefault(template => template.Type == repeater.Type) ?? templates[0];
             }
             set
             {
@@ -1563,10 +1735,22 @@ namespace Unlimotion.ViewModel
             }
         }
 
-        private void RefreshStatusOptions()
+        internal void RefreshStatusOptions()
+        {
+            var options = GetInitializedStatusOptions();
+            if (options != null) UpdateStatusOptions(options);
+            OnPropertyChanged(nameof(AvailableStatusTransitionOptions));
+        }
+
+        private ObservableCollection<TaskStatusOption>? GetInitializedStatusOptions()
+        {
+            lock (commandInitializationLock) return _statusOptions;
+        }
+
+        private void UpdateStatusOptions(ObservableCollection<TaskStatusOption> options)
         {
             var facts = CreateStatusTransitionFacts();
-            foreach (var option in StatusOptions)
+            foreach (var option in options)
             {
                 if (option.Status == Status)
                 {
@@ -1581,16 +1765,14 @@ namespace Unlimotion.ViewModel
                     ? option.Title
                     : GetStatusTransitionDenialMessage(evaluation.Reason);
             }
-
-            OnPropertyChanged(nameof(AvailableStatusTransitionOptions));
         }
 
         internal void RefreshLocalization()
         {
             RefreshStatusOptions();
-            foreach (var option in StatusOptions)
+            if (GetInitializedStatusOptions() is { } options)
             {
-                option.RefreshLocalization();
+                foreach (var option in options) option.RefreshLocalization();
             }
 
             OnPropertyChanged(nameof(StatusOption));

@@ -2,6 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
 ANDROID_PROJECT="$ROOT_DIR/src/Unlimotion.Android/Unlimotion.Android.csproj"
 VERSION_NAME="${VERSION_NAME:-}"
 VERSION_CODE="${VERSION_CODE:-}"
@@ -72,8 +73,8 @@ if [ -z "$ANDROID_SDK_DIR" ]; then
 fi
 
 effective_sdk="$(dotnet --version)"
-if ! [[ "$effective_sdk" =~ ^10\.0\.1[0-9]{2}$ ]]; then
-  fail "F-Droid build requires a stable .NET 10.0.1xx SDK, got $effective_sdk."
+if ! [[ "$effective_sdk" =~ ^11\.0\.1[0-9]{2}$ ]]; then
+  fail "F-Droid build requires the .NET 11.0.1xx SDK selected by global.json, got $effective_sdk."
 fi
 
 workload_list="$(dotnet workload list)"
@@ -132,7 +133,7 @@ dotnet build "$ANDROID_PROJECT" \
   -p:ApplicationDisplayVersion="$VERSION_NAME" \
   -p:ApplicationVersion="$VERSION_CODE"
 
-UNSIGNED_APK="$ROOT_DIR/src/Unlimotion.Android/bin/Release/net10.0-android/android-arm64/com.Kibnet.Unlimotion.apk"
+UNSIGNED_APK="$ROOT_DIR/src/Unlimotion.Android/bin/Release/net11.0-android/android-arm64/com.Kibnet.Unlimotion.apk"
 if [ ! -f "$UNSIGNED_APK" ]; then
   fail "Unsigned F-Droid APK was not produced: $UNSIGNED_APK"
 fi
@@ -140,7 +141,7 @@ fi
 mkdir -p "$FDROID_ARTIFACTS_DIR"
 cp "$UNSIGNED_APK" "$OUTPUT_APK"
 
-MERGED_MANIFEST="$ROOT_DIR/src/Unlimotion.Android/obj/Release/net10.0-android/android-arm64/android/AndroidManifest.xml"
+MERGED_MANIFEST="$ROOT_DIR/src/Unlimotion.Android/obj/Release/net11.0-android/android-arm64/android/AndroidManifest.xml"
 if [ ! -f "$MERGED_MANIFEST" ]; then
   fail "Merged Android manifest was not produced: $MERGED_MANIFEST"
 fi

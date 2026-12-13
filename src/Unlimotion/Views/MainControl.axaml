@@ -1982,13 +1982,15 @@
                                                  Classes="CurrentTaskTitleEditor BorderlessTextBoxChrome"
                                                  TextWrapping="Wrap"
                                                  Text="{Binding Title}"
+                                                 IsReadOnly="{Binding MainWindow.IsShowingProvisionalTasks, FallbackValue=False, TargetNullValue=False}"
                                                  PlaceholderText="{DynamicResource TitleWatermark}"
                                                  VerticalAlignment="Center"
                                                  VerticalContentAlignment="Center"/>
 
                                         <WrapPanel x:Name="TaskHeaderStateRowPanel" Grid.Row="1"
                                                    Grid.ColumnSpan="2"
-                                                   Classes="TaskHeaderStateRow">
+                                                   Classes="TaskHeaderStateRow"
+                                                   IsEnabled="{Binding !MainWindow.IsShowingProvisionalTasks, FallbackValue=True, TargetNullValue=True}">
                                             <CheckBox IsChecked="{Binding WantedFromUi}"
                                                       Classes="TaskHeaderStateCheckBox"
                                                       VerticalAlignment="Center"
@@ -2110,6 +2112,7 @@
                                             AutomationProperties.AutomationId="CurrentTaskDescriptionSection">
                                         <StackPanel Classes="TaskCardSectionContent">
                                             <TextBox Text="{Binding Description}"
+                                                     IsReadOnly="{Binding MainWindow.IsShowingProvisionalTasks, FallbackValue=False, TargetNullValue=False}"
                                                      AutomationProperties.AutomationId="CurrentTaskDescriptionTextBox"
                                                      Classes="TaskDescriptionEditor"
                                                      TextWrapping="Wrap"
@@ -2122,6 +2125,7 @@
                                     <Border Classes="TaskCardSection"
                                             AutomationProperties.ControlTypeOverride="Group"
                                             AutomationProperties.IsControlElementOverride="True"
+                                            IsEnabled="{Binding !MainWindow.IsShowingProvisionalTasks, FallbackValue=True, TargetNullValue=True}"
                                             AutomationProperties.AutomationId="CurrentTaskCompletionCriteriaSection">
                                         <StackPanel Classes="TaskCardSectionContent">
                                             <Grid ColumnDefinitions="*,Auto">
@@ -2143,6 +2147,7 @@
                                     <Border Classes="TaskCardSection"
                                             AutomationProperties.ControlTypeOverride="Group"
                                             AutomationProperties.IsControlElementOverride="True"
+                                            IsEnabled="{Binding !MainWindow.IsShowingProvisionalTasks, FallbackValue=True, TargetNullValue=True}"
                                             AutomationProperties.AutomationId="CurrentTaskPlanningSection">
                                         <StackPanel Classes="TaskCardSectionContent">
                                             <WrapPanel Classes="TaskPlanningGroups">
@@ -2250,6 +2255,7 @@
                                     <Border Classes="TaskCardSection"
                                             AutomationProperties.ControlTypeOverride="Group"
                                             AutomationProperties.IsControlElementOverride="True"
+                                            IsEnabled="{Binding !MainWindow.IsShowingProvisionalTasks, FallbackValue=True, TargetNullValue=True}"
                                             AutomationProperties.AutomationId="CurrentTaskRepeaterSection"
                                             IsVisible="{Binding PlannedBeginDateTime, Converter={x:Static ObjectConverters.IsNotNull}}">
                                         <StackPanel Classes="TaskCardSectionContent">
@@ -2690,8 +2696,15 @@
                 </Grid>
             </SplitView.Pane>
         </SplitView>
+                <Border Grid.Row="1" ZIndex="88" Padding="12,4" IsHitTestVisible="False"
+                        VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                        Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+                        IsVisible="{Binding IsShowingProvisionalTasks}"
+                        AutomationProperties.AutomationId="ProvisionalTaskStatus">
+                    <TextBlock Text="{DynamicResource CheckingCachedTasks}"/>
+                </Border>
                 <Grid Grid.Row="1" Panel.ZIndex="89" x:Name="TasksLoadingOverlay"
-                      IsVisible="{Binding IsTasksLoading}"
+                      IsVisible="{Binding IsInitialTaskLoadingOverlayVisible}"
                       AutomationProperties.AutomationId="TasksLoadingOverlay">
                     <Border Background="#66000000"/>
                     <Border MaxWidth="260"

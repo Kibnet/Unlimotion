@@ -16,6 +16,8 @@ using Avalonia.Input.Raw;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using DynamicData;
+using DynamicData.Binding;
 using Microsoft.Extensions.Configuration;
 using Unlimotion;
 using Unlimotion.Domain;
@@ -31,6 +33,433 @@ namespace Unlimotion.Test;
 [ParallelLimiter<SharedUiStateParallelLimit>]
 public class MainScreenLoadingUiTests
 {
+    [Test]
+    public async Task InitialRootBinding_WaitsForStorageAndKeepsSettingsUsable_AfterFailedAttempt()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            using var context = TestMainWindowContext.Create(TimeSpan.Zero);
+            var vm = context.MainWindowViewModel;
+            vm.DeferInitialRootBinding = true;
+            context.Storage.WaitForInitialRead = true;
+            var firstProjection = new ObservableCollectionExtended<TaskWrapperViewModel>();
+            var currentProjection = firstProjection;
+            vm.RootCollectionFactory = () => currentProjection;
+            var view = new MainScreen { DataContext = vm };
+            var window = CreateWindow(view);
+            window.Show();
+            try
+            {
+                var tree = FindControlByAutomationId<TreeView>(view, "AllTasksTree");
+                var settings = FindControlByAutomationId<Grid>(view, "GlobalSettingsOverlay");
+                var loading = FindControlByAutomationId<Grid>(view, "TasksLoadingOverlay");
+                var initialItems = tree.ItemsSource;
+                var firstLoad = vm.Connect();
+                await context.Storage.InitialReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                // Publish a root into the same storage cache and projection before Init resolves.
+                var repository = vm.taskRepository!;
+                var pending = new TaskItemViewModel(new TaskItem { Id = "pending-root", Title = "Pending root" },
+                    repository, () => false);
+                repository.Tasks.AddOrUpdate(pending);
+                await Assert.That(firstProjection.Any(item => item.Id == pending.Id)).IsTrue();
+                await Assert.That(ReferenceEquals(tree.ItemsSource, initialItems)).IsTrue();
+                Click(window, FindControlByAutomationId<Button>(view, "GlobalSettingsButton"));
+                await Assert.That(settings.IsEffectivelyVisible).IsTrue();
+                Click(window, FindControlByAutomationId<Button>(view, "GlobalSettingsCloseButton"));
+                await Assert.That(loading.IsEffectivelyVisible).IsTrue();
+
+                context.Storage.InitialReadGate.SetException(new IOException("Test startup failure"));
+                IOException? failure = null;
+                try { await firstLoad; }
+                catch (IOException error) { failure = error; }
+                await Assert.That(failure?.Message).IsEqualTo("Test startup failure");
+                await Assert.That(vm.IsInitialized).IsFalse();
+                await Assert.That(ReferenceEquals(tree.ItemsSource, initialItems)).IsTrue();
+                await pending.SealPendingSaves();
+                pending.Dispose();
+
+                currentProjection = new ObservableCollectionExtended<TaskWrapperViewModel>();
+                await vm.Connect();
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(vm.IsInitialized).IsTrue();
+                await Assert.That(tree.Items.OfType<TaskWrapperViewModel>().Single().Id).IsEqualTo("task-1");
+                var task = vm.taskRepository!.Tasks.Lookup("task-1").Value;
+                await task.SealPendingSaves();
+                task.Parents.Add("new-parent");
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(tree.Items.Count).IsEqualTo(0);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task EarlyFileStartup_AllowsSettingsAndPublishesTheReconciledCard(bool compactObservers)
+    {
+        var previousMode = TaskItemViewModel.ProbeCompactStartupObservers;
+        TaskItemViewModel.ProbeCompactStartupObservers = compactObservers;
+        try
+        {
+            await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+            await session.DispatchAsync(async () =>
+            {
+                using var fixture = new FileTaskStorageCheckpointTests.Fixture();
+                using var backing = new FileStorage(fixture.Tasks, watcher: true,
+                    startupCheckpointDirectory: fixture.Cache);
+                await Assert.That(await backing.WriteStartupCheckpointAsync()).IsTrue();
+
+                using var context = TestMainWindowContext.Create(TimeSpan.Zero, backing);
+                var vm = context.MainWindowViewModel;
+                vm.DeferInitialRootBinding = true;
+                var storage = context.TaskStorage;
+                var preparationStarted = false;
+                var resumePreparation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var startup = vm.ConnectWithEarlyStorageInitialization(storage, async (publish, token) =>
+                {
+                    preparationStarted = true;
+                    await resumePreparation.Task.WaitAsync(token);
+                    await storage.InitBeforePublication(publish, token);
+                }, CancellationToken.None);
+
+                await Assert.That(preparationStarted).IsTrue();
+                await Assert.That(vm.IsTasksLoading).IsTrue();
+                var view = new MainScreen { DataContext = vm };
+                var window = CreateWindow(view);
+                window.Show();
+                try
+                {
+                    await Assert.That(async () => await vm.Connect()).Throws<InvalidOperationException>();
+                    await Assert.That(storage.Tasks.Count).IsEqualTo(0);
+                    var overlay = FindControlByAutomationId<Grid>(view, "GlobalSettingsOverlay");
+                    Click(window, FindControlByAutomationId<Button>(view, "GlobalSettingsButton"));
+                    await Assert.That(overlay.IsEffectivelyVisible).IsTrue();
+                    await Assert.That(vm.Settings.IsSourceMutationBlocked).IsTrue();
+                    Click(window, FindControlByAutomationId<Button>(view, "GlobalSettingsCloseButton"));
+
+                    resumePreparation.SetResult();
+                    await startup.WaitAsync(TimeSpan.FromSeconds(10));
+                    await Assert.That(backing.StartupCheckpointWasRestored).IsTrue();
+                    await Assert.That(storage.Tasks.Count).IsEqualTo(1);
+                    await Assert.That(vm.IsTasksLoading).IsFalse();
+                    await Assert.That(vm.Settings.IsSourceMutationBlocked).IsFalse();
+                    var tree = FindControlByAutomationId<TreeView>(view, "AllTasksTree");
+                    var wrapper = tree.Items.OfType<TaskWrapperViewModel>().Single();
+                    await Assert.That(wrapper.Id).IsEqualTo("task");
+                    await Assert.That(vm.TryOpenTaskById(wrapper.Id)).IsTrue();
+                    await Assert.That(vm.CurrentTaskItem).IsSameReferenceAs(storage.Tasks.Lookup(wrapper.Id).Value);
+                    await Assert.That(WaitFor(() => view.GetVisualDescendants().OfType<TextBox>().Any(title =>
+                        AutomationProperties.GetAutomationId(title) == "CurrentTaskTitleTextBox" &&
+                        title.IsEffectivelyVisible && title.Text == "Original"))).IsTrue();
+                }
+                finally
+                {
+                    resumePreparation.TrySetResult();
+                    try { await startup.WaitAsync(TimeSpan.FromSeconds(10)); }
+                    finally
+                    {
+                        window.Close();
+                    }
+                }
+            }, CancellationToken.None);
+        }
+        finally { TaskItemViewModel.ProbeCompactStartupObservers = previousMode; }
+    }
+
+    [Test]
+    [Arguments(true, false, false)]
+    [Arguments(false, false, false)]
+    [Arguments(true, true, false)]
+    [Arguments(true, true, true)]
+    public async Task ProvisionalStartup_OpensCachedCardAndAppliesDiskChangesBeforeEnablingEdits(
+        bool useCheckpoint, bool overlapVerification, bool compactRoot)
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            using var fixture = new FileTaskStorageCheckpointTests.Fixture();
+            var deletedPath = Path.Combine(fixture.Tasks, "deleted");
+            File.WriteAllText(deletedPath, FileTaskStorageCheckpointTests.Json("deleted"));
+            using var backing = new ProvisionalStartupFileStorage(fixture.Tasks, fixture.Cache);
+            var restoreEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var allowRestore = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (overlapVerification)
+            {
+                backing.BeforeCommit = async token =>
+                {
+                    restoreEntered.TrySetResult();
+                    await allowRestore.Task.WaitAsync(token);
+                };
+            }
+            if (useCheckpoint)
+                await Assert.That(await backing.WriteStartupCheckpointAsync()).IsTrue();
+
+            using var context = TestMainWindowContext.Create(TimeSpan.Zero, backing);
+            var vm = context.MainWindowViewModel;
+            vm.DeferInitialRootBinding = true;
+            vm.UseProvisionalStartupProjection = true;
+            vm.CompactStartupRootProjection = compactRoot;
+            var storage = context.TaskStorage;
+            var visible = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var reconcile = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startup = vm.ConnectWithEarlyStorageInitialization(storage,
+                (publication, token) => storage.InitFromProvisionalCheckpoint(publication, async () =>
+                {
+                    await vm.PublishProvisionalStartupProjection!();
+                    visible.SetResult();
+                    await reconcile.Task.WaitAsync(token);
+                }, token, overlapVerification), CancellationToken.None);
+
+            var view = new MainScreen { DataContext = vm };
+            var window = CreateWindow(view);
+            window.Show();
+            try
+            {
+                var tree = FindControlByAutomationId<TreeView>(view, "AllTasksTree");
+                var loading = FindControlByAutomationId<Grid>(view, "TasksLoadingOverlay");
+                TaskItemViewModel? original = null;
+                if (useCheckpoint)
+                {
+                    await visible.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    if (overlapVerification)
+                        await restoreEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    await Assert.That(vm.IsShowingProvisionalTasks).IsTrue();
+                    await Assert.That(loading.IsEffectivelyVisible).IsFalse();
+                    await Assert.That(vm.Settings.IsSourceMutationBlocked).IsTrue();
+                    await Assert.That(backing.LiveGraphRevision).IsEqualTo(0L);
+                    await Assert.That(tree.Items.Count).IsEqualTo(2);
+                    await Assert.That(vm.TryOpenTaskById("task")).IsTrue();
+                    original = vm.CurrentTaskItem!;
+                    await Assert.That(WaitFor(() => view.GetVisualDescendants().OfType<TextBox>().Any(title =>
+                        AutomationProperties.GetAutomationId(title) == "CurrentTaskTitleTextBox" &&
+                        title.IsEffectivelyVisible && title.Text == "Original" && title.IsReadOnly))).IsTrue();
+                    await Assert.That(async () => await storage.Update(original.Model)).Throws<InvalidOperationException>();
+                    await Assert.That(async () => await storage.Add()).Throws<InvalidOperationException>();
+                    await Assert.That((await storage.ReloadTaskAsync("task")).Failure).IsEqualTo(TaskReloadFailure.SourceUnavailable);
+                    Click(window, FindControlByAutomationId<Button>(view, "GlobalSettingsButton"));
+                    await Assert.That(FindControlByAutomationId<Grid>(view, "GlobalSettingsOverlay").IsEffectivelyVisible).IsTrue();
+                    Click(window, FindControlByAutomationId<Button>(view, "GlobalSettingsCloseButton"));
+
+                    var updated = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(fixture.TaskPath));
+                    updated["Title"] = "Updated on disk";
+                    File.WriteAllText(fixture.TaskPath, updated.ToString());
+                    File.Delete(deletedPath);
+                    File.WriteAllText(Path.Combine(fixture.Tasks, "new-task"), FileTaskStorageCheckpointTests.Json("new-task"));
+                }
+
+                allowRestore.TrySetResult();
+                reconcile.TrySetResult();
+                await startup.WaitAsync(TimeSpan.FromSeconds(10));
+                await Assert.That(vm.IsShowingProvisionalTasks).IsFalse();
+                await Assert.That(vm.Settings.IsSourceMutationBlocked).IsFalse();
+                if (original != null)
+                {
+                    await Assert.That(vm.CurrentTaskItem).IsSameReferenceAs(original);
+                    await Assert.That(original.Title).IsEqualTo("Updated on disk");
+                    await Assert.That(FindControlByAutomationId<TextBox>(view, "CurrentTaskTitleTextBox").IsReadOnly).IsFalse();
+                    await Assert.That(tree.Items.OfType<TaskWrapperViewModel>().Any(wrapper => wrapper.Id == "new-task")).IsTrue();
+                    await Assert.That(tree.Items.OfType<TaskWrapperViewModel>().Any(wrapper => wrapper.Id == "deleted")).IsFalse();
+                    if (!overlapVerification)
+                        await Assert.That(backing.StartupCheckpointWasRestored).IsFalse();
+                    if (compactRoot)
+                    {
+                        var wrapper = tree.Items.OfType<TaskWrapperViewModel>().Single(item => item.Id == "new-task");
+                        var remove = wrapper.RemoveCommand;
+                        await Assert.That(wrapper.RemoveCommand).IsSameReferenceAs(remove);
+                        ((NotificationManagerWrapperMock)vm.ManagerWrapper).AskResult = true;
+                        remove.Execute(null);
+                        await Assert.That(await TestHelpers.WaitUntilAsync(
+                            () => !storage.Tasks.Lookup(wrapper.Id).HasValue &&
+                                !File.Exists(Path.Combine(fixture.Tasks, wrapper.Id)) &&
+                                tree.Items.OfType<TaskWrapperViewModel>().All(item => item.Id != wrapper.Id),
+                            TimeSpan.FromSeconds(5))).IsTrue();
+                    }
+                }
+                else
+                {
+                    await Assert.That(visible.Task.IsCompleted).IsFalse();
+                    await Assert.That(tree.Items.Count).IsEqualTo(2);
+                }
+            }
+            finally
+            {
+                allowRestore.TrySetResult();
+                reconcile.TrySetResult();
+                try { await startup.WaitAsync(TimeSpan.FromSeconds(10)); }
+                finally
+                {
+                    window.Close();
+                    await backing.WaitForStartupCheckpointIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                }
+            }
+        }, CancellationToken.None);
+    }
+
+    [Test]
+    [Arguments("{}", "comfort", true, false, null)]
+    [Arguments("""{"AllTasks":{"ShowWanted":""}}""", "comfort", true, false, null)]
+    [Arguments("""{"AllTasks":{"ShowWanted":null}}""", "comfort", true, false, null)]
+    [Arguments("""{"AllTasks":{"ShowWanted":false}}""", "comfort", true, false, false)]
+    [Arguments("""{"AllTasks":{"ShowWanted":"True","CurrentSortDefinition":"Created Descending","StatusFilters":{"Prepared":"False","Completed":"True"}},"Unlocked":{"StatusFilters":{"InProgress":"False"}},"Unrelated":{"Keep":"value"}}""", "created-descending", false, true, true)]
+    public async Task InitialStatusFilters_PersistAndRemainEditableOnTaskScreen(
+        string initialSettings, string expectedSort, bool initiallyPrepared, bool initiallyCompleted, bool? initiallyWanted)
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            using var context = TestMainWindowContext.Create(TimeSpan.Zero, initialSettings: initialSettings);
+            var vm = context.MainWindowViewModel;
+            var view = new MainScreen { DataContext = vm };
+            var window = CreateWindow(view);
+            window.Show();
+            try
+            {
+                var initial = context.ReadSavedSettings();
+                using var initialLifetime = (IDisposable)initial;
+                await Assert.That(initial["AllTasks:CurrentSortDefinition"]).IsEqualTo(expectedSort);
+                await Assert.That(vm.ShowWanted).IsEqualTo(initiallyWanted);
+                await Assert.That(vm.StatusFilters.Single(filter => filter.Status == Unlimotion.Domain.TaskStatus.Prepared).ShowTasks).IsEqualTo(initiallyPrepared);
+                await Assert.That(vm.StatusFilters.Single(filter => filter.Status == Unlimotion.Domain.TaskStatus.Completed).ShowTasks).IsEqualTo(initiallyCompleted);
+                await Assert.That(initial.GetValue<bool>("AllTasks:ShowCompleted")).IsEqualTo(initiallyCompleted);
+                await Assert.That(vm.UnlockedStatusFilters.Single(filter => filter.Status == Unlimotion.Domain.TaskStatus.InProgress).ShowTasks).IsEqualTo(initiallyPrepared);
+                await Assert.That(initial["Unrelated:Keep"]).IsEqualTo(initiallyPrepared ? null : "value");
+
+                Click(window, FindControlByAutomationId<Button>(view, "GlobalSettingsButton"));
+                await Assert.That(FindControlByAutomationId<Grid>(view, "GlobalSettingsOverlay").IsEffectivelyVisible).IsTrue();
+                Click(window, FindControlByAutomationId<Button>(view, "GlobalSettingsCloseButton"));
+                await vm.Connect();
+                await Assert.That(vm.TryOpenTaskById("task-1")).IsTrue();
+                await Assert.That(vm.CurrentTaskItem!.Id).IsEqualTo("task-1");
+
+                var completed = vm.StatusFilters.Single(filter => filter.Status == Unlimotion.Domain.TaskStatus.Completed);
+                completed.ShowTasks = !initiallyCompleted;
+                await Assert.That(vm.ShowCompleted).IsEqualTo(!initiallyCompleted);
+                var unlocked = vm.UnlockedStatusFilters.Single(filter => filter.Status == Unlimotion.Domain.TaskStatus.InProgress);
+                unlocked.ShowTasks = !initiallyPrepared;
+                vm.ShowArchived = true;
+                await Assert.That(vm.StatusFilters.Single(filter => filter.Status == Unlimotion.Domain.TaskStatus.Archived).ShowTasks)
+                    .IsTrue();
+
+                var updated = context.ReadSavedSettings();
+                using var updatedLifetime = (IDisposable)updated;
+                await Assert.That(updated.GetValue<bool>("AllTasks:ShowCompleted")).IsEqualTo(!initiallyCompleted);
+                await Assert.That(updated.GetValue<bool>("AllTasks:StatusFilters:Archived")).IsTrue();
+                await Assert.That(context.Configuration.GetValue<bool>("Unlocked:StatusFilters:InProgress")).IsEqualTo(!initiallyPrepared);
+                await Assert.That(context.Configuration.GetValue<bool>("AllTasks:StatusFilters:InProgress")).IsTrue();
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Test]
+    public async Task InitialRootBinding_FromLiveFileGraph_OpensReadyCard()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            using var fixture = new FileTaskStorageCheckpointTests.Fixture();
+            using var backing = new FileStorage(fixture.Tasks, watcher: true,
+                startupCheckpointDirectory: fixture.Cache);
+            using var context = TestMainWindowContext.Create(TimeSpan.Zero, backing);
+            var vm = context.MainWindowViewModel;
+            vm.DeferInitialRootBinding = true;
+            var view = new MainScreen { DataContext = vm };
+            var window = CreateWindow(view);
+            window.Show();
+            try
+            {
+                await vm.Connect();
+                var tree = FindControlByAutomationId<TreeView>(view, "AllTasksTree");
+                var wrapper = tree.Items.OfType<TaskWrapperViewModel>().Single();
+                await Assert.That(wrapper.Id).IsEqualTo("task");
+                var selected = TestHelpers.SetCurrentTask(vm, wrapper.Id);
+                vm.DetailsAreOpen = true;
+                await Assert.That(WaitFor(() => view.GetVisualDescendants().OfType<TextBox>().Any(title =>
+                    AutomationProperties.GetAutomationId(title) == "CurrentTaskTitleTextBox" &&
+                    title.IsEffectivelyVisible && title.Text == "Original"))).IsTrue();
+                await Assert.That(vm.CurrentTaskItem).IsSameReferenceAs(selected);
+                await Assert.That(FindControlByAutomationId<Grid>(view, "TasksLoadingOverlay").IsVisible).IsFalse();
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Test]
+    public async Task VirtualRootTree_OpensDistantChild_AndSelectsExpandedChildrenOutsideViewport()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            using var context = TestMainWindowContext.Create(TimeSpan.Zero);
+            var roots = Enumerable.Range(0, 300).Select(index => new TaskItem
+            {
+                Id = $"virtual-root-{index:000}",
+                Title = $"Virtual root {index:000}",
+                CreatedDateTime = DateTimeOffset.UnixEpoch.AddDays(index + 1),
+                IsCanBeCompleted = true
+            }).ToArray();
+            var distantRoot = roots[^1];
+            var descendant = new TaskItem
+            {
+                Id = "virtual-child",
+                Title = "Virtual child",
+                ParentTasks = [distantRoot.Id],
+                IsCanBeCompleted = true
+            };
+            distantRoot.ContainsTasks.Add(descendant.Id);
+            await context.Storage.BulkInsert(roots.Append(descendant));
+
+            var vm = context.MainWindowViewModel;
+            var view = new MainScreen { DataContext = vm };
+            view.FindControl<MainControl>("MainControl")!.EnableRootTaskVirtualization();
+            var window = CreateWindow(view);
+            window.Show();
+            try
+            {
+                await vm.Connect();
+                var tree = FindControlByAutomationId<TreeView>(view, "AllTasksTree");
+                await Assert.That(WaitFor(() => tree.GetRealizedContainers().Any())).IsTrue();
+                var root = tree.Items.OfType<TaskWrapperViewModel>().Single(item => item.Id == distantRoot.Id);
+                // The default sort can place newest tasks first; choose the opposite end of the viewport.
+                var first = tree.Items.OfType<TaskWrapperViewModel>()
+                    .First(item => !ReferenceEquals(item, root) && tree.TreeContainerFromItem(item) is not null);
+                tree.ScrollIntoView(first);
+                await Assert.That(WaitFor(() => tree.TreeContainerFromItem(root) is null)).IsTrue();
+                await Assert.That(tree.GetRealizedContainers().Count()).IsLessThan(tree.ItemCount);
+
+                await Assert.That(vm.TryOpenTaskById(descendant.Id)).IsTrue();
+                var child = root.SubTasks.Single(item => item.Id == descendant.Id);
+                vm.DetailsAreOpen = false;
+                await Assert.That(WaitFor(() => tree.TreeContainerFromItem(child) is TreeViewItem { IsSelected: true })).IsTrue();
+                await Assert.That(vm.CurrentTaskItem!.Id).IsEqualTo(descendant.Id);
+                await Assert.That(root.IsExpanded).IsTrue();
+
+                tree.ScrollIntoView(first);
+                await Assert.That(WaitFor(() => tree.TreeContainerFromItem(root) is null)).IsTrue();
+                await Assert.That(root.IsExpanded).IsTrue();
+                tree.Focus();
+                await Assert.That(tree.IsKeyboardFocusWithin).IsTrue();
+                window.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, "a");
+                Dispatcher.UIThread.RunJobs();
+                var selection = tree.SelectedItems.OfType<TaskWrapperViewModel>().ToArray();
+                await Assert.That(selection.Length).IsEqualTo(tree.ItemCount + 1);
+                await Assert.That(selection.Count(item => ReferenceEquals(item, child))).IsEqualTo(1);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     [Test]
     public async Task MainScreen_HideAndShow_PreservesLoadedTaskAndUsableDetails()
     {
@@ -555,6 +984,14 @@ public class MainScreenLoadingUiTests
         }, TimeSpan.FromMilliseconds(timeoutMilliseconds));
     }
 
+    private sealed class ProvisionalStartupFileStorage(string tasks, string cache)
+        : FileStorage(tasks, watcher: true, startupCheckpointDirectory: cache)
+    {
+        public Func<CancellationToken, Task>? BeforeCommit { get; set; }
+        protected override Task OnCheckpointPhaseAsync(string phase, CancellationToken token) =>
+            phase == "restore-before-commit" ? BeforeCommit?.Invoke(token) ?? Task.CompletedTask : Task.CompletedTask;
+    }
+
     private sealed class TestMainWindowContext : IDisposable
     {
         private readonly string _configPath;
@@ -573,13 +1010,18 @@ public class MainScreenLoadingUiTests
         public MainWindowViewModel MainWindowViewModel { get; }
         public IConfiguration Configuration { get; private init; } = null!;
         public BlockingInitialLoadStorage Storage { get; private init; } = null!;
+        public UnifiedTaskStorage TaskStorage { get; private init; } = null!;
 
-        public static TestMainWindowContext Create(TimeSpan loadDelay)
+        public IConfigurationRoot ReadSavedSettings() =>
+            WritableJsonConfigurationFabric.Create(_configPath, reloadOnChange: false);
+
+        public static TestMainWindowContext Create(TimeSpan loadDelay, IStorage? fileStorage = null,
+            string initialSettings = "{}")
         {
             var configPath = Path.Combine(
                 Environment.CurrentDirectory,
                 $"LoadingUiTests_{Guid.NewGuid():N}.json");
-            File.WriteAllText(configPath, "{}");
+            File.WriteAllText(configPath, initialSettings);
 
             IConfigurationRoot configuration = WritableJsonConfigurationFabric.Create(configPath, reloadOnChange: false);
             var notificationManager = new NotificationManagerWrapperMock();
@@ -588,7 +1030,7 @@ public class MainScreenLoadingUiTests
                 NotificationManager = notificationManager
             };
             var backingStorage = new BlockingInitialLoadStorage(loadDelay);
-            var storage = new UnifiedTaskStorage(new TaskTreeManager(backingStorage), taskContext);
+            var storage = new UnifiedTaskStorage(new TaskTreeManager(fileStorage ?? backingStorage), taskContext);
             var settings = new SettingsViewModel(configuration);
             var mainWindowViewModel = new MainWindowViewModel(
                 new AppNameDefinitionService(),
@@ -602,12 +1044,14 @@ public class MainScreenLoadingUiTests
             return new TestMainWindowContext(
                 configPath,
                 mainWindowViewModel,
-                configuration as IDisposable) { Configuration = configuration, Storage = backingStorage };
+                configuration as IDisposable)
+                { Configuration = configuration, Storage = backingStorage, TaskStorage = storage };
         }
 
         public void Dispose()
         {
             MainWindowViewModel.Dispose();
+            TaskStorage.Dispose();
             _configurationDisposable?.Dispose();
 
             if (File.Exists(_configPath))
@@ -623,6 +1067,9 @@ public class MainScreenLoadingUiTests
         private readonly TimeSpan _loadDelay;
         public int ConnectCallCount { get; private set; }
         public int GetAllCallCount { get; private set; }
+        public TaskCompletionSource InitialReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource InitialReadGate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool WaitForInitialRead { get; set; }
 
         public BlockingInitialLoadStorage(TimeSpan loadDelay)
         {
@@ -659,6 +1106,11 @@ public class MainScreenLoadingUiTests
         public async IAsyncEnumerable<TaskItem> GetAll()
         {
             GetAllCallCount++;
+            if (WaitForInitialRead && GetAllCallCount == 1)
+            {
+                InitialReadStarted.TrySetResult();
+                await InitialReadGate.Task;
+            }
             Thread.Sleep(_loadDelay);
 
             foreach (var task in _tasks.Values)

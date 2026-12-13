@@ -313,30 +313,41 @@ public class SettingsAdmissionUiTests
     }
 
     [Test]
-    public async Task AutosaveDeferredByBackup_PersistsAfterBusyWithoutAnotherEdit()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AutosaveDeferredByBackup_PersistsAfterBusyWithoutAnotherEdit(bool candidate)
     {
         await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
         await session.DispatchAsync(async () =>
         {
-            await using var fixture = new MainWindowViewModelFixture();
-            var vm = fixture.MainWindowViewModelTest;
-            await vm.Connect();
-            var task = vm.taskRepository!.Tasks.Items.First();
-            task.MainWindow = vm;
-            task.PropertyChangedThrottleTimeSpanDefault = TimeSpan.FromMilliseconds(200);
-            var title = "Deferred editor " + Guid.NewGuid().ToString("N");
-            task.Title = title;
-            vm.Settings.SetBackupConnectionState(BackupStatusState.Syncing);
-            await Task.Delay(900);
-            vm.Settings.SetBackupConnectionState(BackupStatusState.NotConfigured);
-            var deadline = DateTime.UtcNow.AddSeconds(5);
-            string? storedTitle;
-            do
+            var previous0 = TaskItemViewModel.ProbeLazyPersistenceCommands;
+            TaskItemViewModel.ProbeLazyPersistenceCommands = candidate;
+            try
             {
-                await Task.Delay(25);
-                storedTitle = (await vm.taskRepository.TaskTreeManager.Storage.Load(task.Id))?.Title;
-            } while (storedTitle != title && DateTime.UtcNow < deadline);
-            await Assert.That(storedTitle).IsEqualTo(title);
+                await using var fixture = new MainWindowViewModelFixture();
+                var vm = fixture.MainWindowViewModelTest;
+                await vm.Connect();
+                var task = vm.taskRepository!.Tasks.Items.First();
+                task.MainWindow = vm;
+                task.PropertyChangedThrottleTimeSpanDefault = TimeSpan.FromMilliseconds(200);
+                var title = "Deferred editor " + Guid.NewGuid().ToString("N");
+                task.Title = title;
+                vm.Settings.SetBackupConnectionState(BackupStatusState.Syncing);
+                await Task.Delay(900);
+                vm.Settings.SetBackupConnectionState(BackupStatusState.NotConfigured);
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                string? storedTitle;
+                do
+                {
+                    await Task.Delay(25);
+                    storedTitle = (await vm.taskRepository.TaskTreeManager.Storage.Load(task.Id))?.Title;
+                } while (storedTitle != title && DateTime.UtcNow < deadline);
+                await Assert.That(storedTitle).IsEqualTo(title);
+            }
+            finally
+            {
+                TaskItemViewModel.ProbeLazyPersistenceCommands = previous0;
+            }
         }, CancellationToken.None);
     }
 

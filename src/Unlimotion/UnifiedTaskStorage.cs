@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Threading;
 using DynamicData;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -15,6 +16,7 @@ using Unlimotion.Storage;
 using Unlimotion.TaskTree;
 using Unlimotion.ViewModel;
 using DomainTaskStatus = Unlimotion.Domain.TaskStatus;
+using L10n = Unlimotion.ViewModel.Localization.Localization;
 
 namespace Unlimotion;
 
@@ -34,6 +36,9 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
     private readonly object reloadEpochSync = new();
     private SynchronizationContext? cacheSynchronizationContext;
     private volatile bool disposed;
+    private readonly object initializationLock = new();
+    private TaskCompletionSource? activeInitialization;
+    private volatile bool reconcilingProvisionalTasks;
 
     public UnifiedTaskStorage(TaskTreeManager taskTreeManager, TaskItemViewModelContext? taskContext = null)
     {
@@ -50,16 +55,62 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
 
     public TaskTreeManager TaskTreeManager { get; }
     public bool StatusModelMigrationWasApplied { get; private set; }
+    internal CancellationToken LifetimeToken => cacheLifetime.Token;
 
     public event EventHandler<EventArgs>? Initiated;
 
     public void BindToCurrentSynchronizationContext() =>
         CaptureCacheSynchronizationContext(replaceExisting: true);
 
-    public async Task Init()
+    public Task Init() => InitCore(publicationReady: null, CancellationToken.None);
+
+    internal Task InitBeforePublication(Task publicationReady, CancellationToken cancellationToken) =>
+        InitCore(publicationReady, cancellationToken);
+
+    internal Task InitFromProvisionalCheckpoint(Task publicationReady, Func<Task> showProvisionalTasks,
+        CancellationToken cancellationToken, bool overlapVerification = false) =>
+        InitCore(publicationReady, cancellationToken, showProvisionalTasks: showProvisionalTasks,
+            overlapVerification: overlapVerification);
+
+    private async Task InitCore(Task? publicationReady, CancellationToken cancellationToken,
+        Func<Task>? showProvisionalTasks = null,
+        bool overlapVerification = false)
     {
+        TaskCompletionSource initialization;
+        lock (initializationLock)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (activeInitialization != null)
+                throw new InvalidOperationException("The task storage is already being initialized.");
+
+            initialization = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            activeInitialization = initialization;
+            reconcilingProvisionalTasks = showProvisionalTasks != null;
+        }
+
+        try
+        {
+            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cacheLifetime.Token);
+            await InitializeAsync(publicationReady, lifetime.Token, showProvisionalTasks, overlapVerification);
+        }
+        finally
+        {
+            lock (initializationLock)
+            {
+                reconcilingProvisionalTasks = false;
+                activeInitialization = null;
+                initialization.SetResult();
+            }
+        }
+    }
+
+    private async Task InitializeAsync(Task? publicationReady, CancellationToken cancellationToken,
+        Func<Task>? showProvisionalTasks, bool overlapVerification)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         CaptureCacheSynchronizationContext(replaceExisting: true);
         StatusModelMigrationWasApplied = false;
+        (TaskTreeManager.Storage as FileStorage)?.BeginStartupCheckpointInitialization();
         Tasks.Edit(operations => operations.Clear());
         TaskTreeManager.Storage.Updating -= TaskStorageOnUpdating;
         if (TaskTreeManager.Storage is FileStorage initializingFileStorage &&
@@ -68,138 +119,376 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
             initializingFileStorage.Watcher?.SetEnable(false);
         }
 
-        var initialTaskViews = await BuildInitialTaskViewsAsync();
-        var shouldYieldBetweenBatches = SynchronizationContext.Current != null;
-        await AddInitialTasksToCacheAsync(initialTaskViews, shouldYieldBetweenBatches);
-
-        TaskTreeManager.Storage.Updating += TaskStorageOnUpdating;
-        if (TaskTreeManager.Storage is FileStorage initFileStorage &&
-            initFileStorage.Watcher is IRawDatabaseWatcher)
+        List<TaskItemViewModel>? initialTaskViews = null;
+        var publishedCount = 0;
+        var initialized = false;
+        try
         {
-            // FileDbWatcher performs the cutoff capture and state transition under the same
-            // lock used to register a raw event and decide whether to schedule its callback.
-            var disabledWatcherGeneration = initFileStorage.EnableWatcherAndCaptureDisabledGeneration();
-            await ReconcileFileStorageSnapshotAsync(initFileStorage);
-            // Raw events raised while delayed publication was disabled have already been
-            // reconciled into the startup snapshot. Retire only those generations; events
-            // raised after re-enable keep their identity until their delayed callback runs.
-            initFileStorage.DiscardPendingWatcherUpdatesThrough(disabledWatcherGeneration);
+            if (showProvisionalTasks != null && TaskTreeManager.Storage is FileStorage { Watcher: IRawDatabaseWatcher } files)
+            {
+                var provisional = await Task.Run(() => PrepareProvisionalTasks(files, cancellationToken), cancellationToken);
+                if (provisional is { } preview)
+                {
+                    initialTaskViews = preview.Views;
+                    await ShowAndReconcileProvisionalTasksAsync(files, preview.Graph, initialTaskViews,
+                        publicationReady!, showProvisionalTasks, overlapVerification, cancellationToken,
+                        count => publishedCount += count);
+                    initialized = true;
+                    return;
+                }
+            }
+
+            long initialRevision;
+            (initialTaskViews, initialRevision) = await BuildInitialTaskViewsAsync(cancellationToken);
+            if (publicationReady != null)
+            {
+                await publicationReady.WaitAsync(cancellationToken);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            Console.WriteLine($"Unlimotion191 publish-start ticks={Stopwatch.GetTimestamp()}");
+            await PublishInitialTasksAsync(initialTaskViews, initialRevision, cancellationToken, batchCount => publishedCount += batchCount);
+            initialized = true;
+            Console.WriteLine($"UnlimotionCompat187 published={publishedCount} ticks={System.Diagnostics.Stopwatch.GetTimestamp()}");
+        }
+        finally
+        {
+            // Published tasks belong to the cache. Unpublished candidates still
+            // hold subscriptions even when the initial projection was cancelled.
+            if (initialTaskViews != null)
+            {
+                for (var index = publishedCount; index < initialTaskViews.Count; index++)
+                    RunStartupCleanup(initialTaskViews[index].Dispose);
+            }
+
+            if (!initialized && !disposed)
+            {
+                foreach (var task in Tasks.Items.ToArray())
+                    RunStartupCleanup(task.Dispose);
+                RunStartupCleanup(Tasks.Clear);
+                Relations.Rebuild(Array.Empty<TaskItemViewModel>());
+                TaskTreeManager.Storage.Updating -= TaskStorageOnUpdating;
+                if (TaskTreeManager.Storage is FileStorage { Watcher: IRawDatabaseWatcher } fileStorage)
+                    RunStartupCleanup(() => fileStorage.Watcher.SetEnable(true));
+            }
+        }
+    }
+
+    private async Task ShowAndReconcileProvisionalTasksAsync(FileStorage files, TaskGraphReadResult preview,
+        List<TaskItemViewModel> views, Task publicationReady, Func<Task> showProvisionalTasks,
+        bool overlapVerification, CancellationToken cancellationToken, Action<int> onBatchPublished)
+    {
+        using var verificationLifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var verification = overlapVerification ? StartVerification() : null;
+        try
+        {
+            await publicationReady.WaitAsync(cancellationToken);
+            Console.WriteLine($"Unlimotion278 provisional-publication-start ticks={Stopwatch.GetTimestamp()}");
+            await AddInitialTasksToCacheAsync(views, SynchronizationContext.Current != null,
+                cancellationToken, onBatchPublished);
+            await showProvisionalTasks();
+            cancellationToken.ThrowIfCancellationRequested();
+
+            verification ??= StartVerification();
+            var current = await verification ??
+                throw new InvalidOperationException("The startup file graph could not be reconciled.");
+            await FinishFileStartupAsync(files, views, 0, cancellationToken, preview, current);
+            CompleteInitialPublication(cancellationToken);
+        }
+        catch
+        {
+            // The worker still owns the file source until it exits. Join it before
+            // the initialization failure path retires the projection or watcher.
+            verificationLifetime.Cancel();
+            if (verification != null)
+            {
+                try { await verification; }
+                catch (Exception error) { Debug.WriteLine(error); }
+            }
+            throw;
         }
 
+        Task<TaskGraphReadResult?> StartVerification() => Task.Run(async () =>
+        {
+            Console.WriteLine($"Unlimotion276 verification-start overlap={overlapVerification} ticks={Stopwatch.GetTimestamp()}");
+            var authoritative = await LoadInitialFileGraphAsync(files, verificationLifetime.Token);
+            Console.WriteLine($"Unlimotion276 verification-ready ticks={Stopwatch.GetTimestamp()}");
+            return authoritative;
+        }, verificationLifetime.Token);
+    }
+
+    private async Task PublishInitialTasksAsync(List<TaskItemViewModel> initialTaskViews, long initialRevision,
+        CancellationToken cancellationToken, Action<int> onBatchPublished)
+    {
+        if (initialRevision > 0)
+        {
+            foreach (var task in initialTaskViews)
+            {
+                TryAcceptStorageRevision(task.Id, initialRevision);
+                task.TryAcceptStorageRevision(initialRevision);
+            }
+        }
+
+        var shouldYieldBetweenBatches = SynchronizationContext.Current != null;
+        await AddInitialTasksToCacheAsync(initialTaskViews, shouldYieldBetweenBatches, cancellationToken, onBatchPublished);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (TaskTreeManager.Storage is FileStorage { Watcher: IRawDatabaseWatcher } files)
+            await FinishFileStartupAsync(files, initialTaskViews, initialRevision, cancellationToken);
+        else
+            TaskTreeManager.Storage.Updating += TaskStorageOnUpdating;
+
+        CompleteInitialPublication(cancellationToken);
+    }
+
+    private async Task FinishFileStartupAsync(FileStorage files, IReadOnlyList<TaskItemViewModel> views,
+        long revision, CancellationToken cancellationToken, TaskGraphReadResult? provisional = null,
+        TaskGraphReadResult? authoritative = null)
+    {
+        if (provisional != null)
+            await ReconcileFileStorageSnapshotAsync(files, views, revision, provisional, authoritative);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        TaskTreeManager.Storage.Updating += TaskStorageOnUpdating;
+        // The cutoff and enable transition share the watcher's raw-event lock.
+        var disabledGeneration = files.EnableWatcherAndCaptureDisabledGeneration();
+        await ReconcileFileStorageSnapshotAsync(files, views, authoritative?.Revision ?? revision);
+        cancellationToken.ThrowIfCancellationRequested();
+        files.DiscardPendingWatcherUpdatesThrough(disabledGeneration);
+    }
+
+    private void CompleteInitialPublication(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         OnInited();
+        cancellationToken.ThrowIfCancellationRequested();
+        (TaskTreeManager.Storage as FileStorage)?.CompleteStartupCheckpointInitialization();
+    }
+
+    private (TaskGraphReadResult Graph, List<TaskItemViewModel> Views)? PrepareProvisionalTasks(
+        FileStorage files, CancellationToken cancellationToken)
+    {
+        var graph = files.ReadProvisionalStartupCheckpoint(cancellationToken);
+        if (graph == null || graph.Tasks.Count == 0)
+            return null;
+
+        var views = BuildPrivateStartupModels(graph.Tasks.ToArray(), cancellationToken);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Relations.Rebuild(views);
+            return (graph, views);
+        }
+        catch
+        {
+            foreach (var view in views)
+                RunStartupCleanup(view.Dispose);
+            throw;
+        }
     }
 
     public void Dispose()
     {
-        if (disposed)
+        Task? pendingInitialization;
+        lock (initializationLock)
         {
-            return;
+            if (disposed)
+                return;
+
+            disposed = true;
+            pendingInitialization = activeInitialization?.Task;
         }
 
-        disposed = true;
         cacheLifetime.Cancel();
-        if (TaskTreeManager.Storage is FileStorage fileStorage)
-        {
-            fileStorage.Dispose();
-        }
-
-        TaskTreeManager.Storage.Updating -= TaskStorageOnUpdating;
-        foreach (var task in Tasks.Items.ToArray())
-        {
-            task.Dispose();
-        }
-
-        Tasks.Dispose();
+        if (pendingInitialization == null)
+            DisposeStorage();
+        else
+            _ = DisposeAfterInitializationAsync(pendingInitialization);
     }
 
-    private async Task<List<TaskItemViewModel>> BuildInitialTaskViewsAsync()
+    private async Task DisposeAfterInitializationAsync(Task pendingInitialization)
     {
-        return await Task.Run(async () =>
+        await pendingInitialization;
+        RunStartupCleanup(DisposeStorage);
+    }
+
+    internal static void RunStartupCleanup(Action cleanup)
+    {
+        try { cleanup(); }
+        catch (Exception error) { Debug.WriteLine(error); }
+    }
+
+    private void DisposeStorage()
+    {
+        if (TaskTreeManager.Storage is FileStorage fileStorage)
+            RunStartupCleanup(fileStorage.Dispose);
+
+        RunStartupCleanup(() => TaskTreeManager.Storage.Updating -= TaskStorageOnUpdating);
+        foreach (var task in Tasks.Items.ToArray())
+            RunStartupCleanup(task.Dispose);
+
+        RunStartupCleanup(Tasks.Dispose);
+    }
+
+    private List<TaskItemViewModel> BuildPrivateStartupModels(TaskItem[] tasks, CancellationToken cancellationToken)
+    {
+        var views = new List<TaskItemViewModel>(tasks.Length);
+        try
         {
+            foreach (var task in tasks)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                views.Add(CreateTaskViewModel(task, () => false));
+            }
+            return views;
+        }
+        catch
+        {
+            foreach (var view in views)
+                RunStartupCleanup(view.Dispose);
+            throw;
+        }
+    }
+
+    private Task<(List<TaskItemViewModel> Tasks, long Revision)> BuildInitialTaskViewsAsync(
+        CancellationToken cancellationToken)
+    {
+        return Task.Run(async () =>
+        {
+            TaskGraphReadResult? initialGraph = null;
             if (isFileStorage && TaskTreeManager.Storage is FileStorage fileStorage)
             {
-                StatusModelMigrationWasApplied = await MigrateTaskStatusModel(fileStorage);
-                if (fileStorage.Watcher is IRawDatabaseWatcher)
+                initialGraph = await LoadInitialFileGraphAsync(fileStorage, cancellationToken);
+            }
+
+            Console.WriteLine($"Unlimotion191 models-start ticks={Stopwatch.GetTimestamp()}");
+            var initialTaskViews = new List<TaskItemViewModel>();
+            try
+            {
+                // Initial view models subscribe immediately; keep startup hydration from saving tasks.
+                if (initialGraph is { Revision: > 0 })
                 {
-                    // Build the typed snapshot once after the raw JSON status migration. The
-                    // following migrations read defensive clones and successful saves update the
-                    // live graph, avoiding two more complete directory deserializations.
-                    await fileStorage.EnableLiveGraphAsync();
-                }
-                var forceReverseLinksRecheck = ShouldForceReverseLinkRecheck(fileStorage);
-                if (fileStorage.Watcher is IRawDatabaseWatcher)
-                {
-                    // Raw watcher events remain active while projection publication is paused.
-                    // Consume them before the first migration reads the shared snapshot.
-                    await fileStorage.RefreshPendingFileChangesAsync();
-                }
-                var reverseLinksResult = fileStorage.Watcher is IRawDatabaseWatcher
-                    ? await RunStableLiveGraphMigrationAsync(
-                        fileStorage,
-                        guard => MigrateReverseLinks(
-                            TaskTreeManager,
-                            forceReverseLinksRecheck,
-                            () => guard.Generation))
-                    : await MigrateReverseLinks(TaskTreeManager, forceReverseLinksRecheck);
-                if (fileStorage.Watcher is IRawDatabaseWatcher)
-                {
-                    // A save cannot update a duplicate-bearing live graph incrementally because
-                    // the canonical source depends on the complete per-file ordering. Refresh an
-                    // invalidated graph before the availability migration consumes reverse links.
-                    await fileStorage.RefreshPendingFileChangesAsync();
-                }
-                if (fileStorage.Watcher is IRawDatabaseWatcher)
-                {
-                    await RunStableLiveGraphMigrationAsync(fileStorage, async guard =>
+                    foreach (var task in initialGraph.Tasks)
                     {
-                        await MigrateIsCanBeCompleted(
-                            TaskTreeManager,
-                            forceRecheck: reverseLinksResult.AnyChanges,
-                            () => guard.Generation);
-                        return true;
-                    });
+                        cancellationToken.ThrowIfCancellationRequested();
+                        initialTaskViews.Add(CreateTaskViewModel(task, () => false));
+                    }
                 }
                 else
                 {
-                    await MigrateIsCanBeCompleted(
-                        TaskTreeManager,
-                        forceRecheck: reverseLinksResult.AnyChanges);
+                    await foreach (var task in TaskTreeManager.Storage.GetAll().WithCancellation(cancellationToken))
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        initialTaskViews.Add(CreateTaskViewModel(task, () => false));
+                    }
                 }
-                if (fileStorage.Watcher is IRawDatabaseWatcher)
-                {
-                    await fileStorage.SynchronizePendingFileChangesAsync();
-                }
-            }
 
-            var initialTasks = new List<TaskItem>();
-            await foreach (var task in TaskTreeManager.Storage.GetAll())
+                cancellationToken.ThrowIfCancellationRequested();
+                Relations.Rebuild(initialTaskViews);
+                Console.WriteLine($"Unlimotion191 models-ready ticks={Stopwatch.GetTimestamp()}");
+                return (initialTaskViews, initialGraph?.Revision ?? 0L);
+            }
+            catch
             {
-                initialTasks.Add(task);
+                foreach (var task in initialTaskViews)
+                    RunStartupCleanup(task.Dispose);
+                throw;
             }
-
-            // Initial view models subscribe immediately; keep startup hydration from saving tasks.
-            var initialTaskViews = initialTasks
-                .Select(task => CreateTaskViewModel(task, () => false))
-                .ToList();
-
-            new TaskRelationsIndex().Rebuild(initialTaskViews);
-            return initialTaskViews;
-        });
+        }, cancellationToken);
     }
 
-    private async Task ReconcileFileStorageSnapshotAsync(FileStorage fileStorage)
+    private async Task<TaskGraphReadResult?> LoadInitialFileGraphAsync(
+        FileStorage fileStorage, CancellationToken cancellationToken)
+    {
+        var restored = fileStorage.Watcher is IRawDatabaseWatcher &&
+            await fileStorage.TryRestoreStartupCheckpointAsync(cancellationToken);
+        Console.WriteLine($"UnlimotionCompat187 checkpoint-hit={restored} ticks={System.Diagnostics.Stopwatch.GetTimestamp()}");
+        cancellationToken.ThrowIfCancellationRequested();
+        StatusModelMigrationWasApplied = !restored && await MigrateTaskStatusModel(fileStorage, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!restored && fileStorage.Watcher is IRawDatabaseWatcher)
+        {
+            // Build the typed snapshot once after the raw JSON status migration. The
+            // following migrations read defensive clones and successful saves update the
+            // live graph, avoiding two more complete directory deserializations.
+            await fileStorage.EnableLiveGraphAsync();
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        var forceReverseLinksRecheck = ShouldForceReverseLinkRecheck(fileStorage);
+        if (fileStorage.Watcher is IRawDatabaseWatcher)
+        {
+            // Raw watcher events remain active while projection publication is paused.
+            // Consume them before the first migration reads the shared snapshot.
+            await fileStorage.RefreshPendingFileChangesAsync();
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        var reverseLinksResult = fileStorage.Watcher is IRawDatabaseWatcher
+            ? await RunStableLiveGraphMigrationAsync(
+                fileStorage,
+                guard => MigrateReverseLinks(
+                    TaskTreeManager,
+                    forceReverseLinksRecheck,
+                    () => guard.Generation))
+            : await MigrateReverseLinks(TaskTreeManager, forceReverseLinksRecheck);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (fileStorage.Watcher is IRawDatabaseWatcher)
+        {
+            // A save cannot update a duplicate-bearing live graph incrementally because
+            // the canonical source depends on the complete per-file ordering. Refresh an
+            // invalidated graph before the availability migration consumes reverse links.
+            await fileStorage.RefreshPendingFileChangesAsync();
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        if (fileStorage.Watcher is IRawDatabaseWatcher)
+        {
+            await RunStableLiveGraphMigrationAsync(fileStorage, async guard =>
+            {
+                await MigrateIsCanBeCompleted(
+                    TaskTreeManager,
+                    forceRecheck: reverseLinksResult.AnyChanges,
+                    () => guard.Generation);
+                return true;
+            });
+        }
+        else
+        {
+            await MigrateIsCanBeCompleted(
+                TaskTreeManager,
+                forceRecheck: reverseLinksResult.AnyChanges);
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        if (fileStorage.Watcher is IRawDatabaseWatcher)
+        {
+            return await fileStorage.SynchronizePendingFileChangesAsync();
+        }
+        return null;
+    }
+
+    private async Task ReconcileFileStorageSnapshotAsync(
+        FileStorage fileStorage, IReadOnlyList<TaskItemViewModel> initialTaskViews, long initialRevision,
+        TaskGraphReadResult? previous = null, TaskGraphReadResult? current = null)
     {
         // Keep the last valid projection for files that became unreadable while startup
         // publication was paused. Ordinary reads intentionally reject invalidated graphs.
-        var previousGraph = fileStorage.ReadLastPublishedGraph() ?? await fileStorage.ReadGraphAsync();
-        var graph = await fileStorage.SynchronizePendingFileChangesAsync();
+        var previousGraph = previous ?? fileStorage.ReadLastPublishedGraph() ?? await fileStorage.ReadGraphAsync();
+        var graph = current ?? await fileStorage.SynchronizePendingFileChangesAsync();
         await RunOnCacheSynchronizationContextAsync(() =>
         {
             var taskIds = graph.TasksById.Keys.ToHashSet(StringComparer.Ordinal);
             var changed = false;
-            foreach (var task in graph.TasksById.Values)
+            var canReuseInitialProjection = initialRevision > 0 && graph.Revision == initialRevision &&
+                initialTaskViews.All(IsInitialTaskStillPublished);
+            if (!canReuseInitialProjection)
             {
-                changed |= HydrateCache(task, create: true, graph.Revision);
+                foreach (var task in graph.TasksById.Values)
+                {
+                    var existing = previous == null ? default : Tasks.Lookup(task.Id);
+                    var projected = existing.HasValue ? existing.Value : null;
+                    var searchChanged = projected != null &&
+                        (projected.Title != task.Title || projected.Description != task.Description);
+                    changed |= HydrateCache(task, create: true, graph.Revision);
+                    if (searchChanged)
+                        Tasks.Refresh(projected!);
+                }
             }
 
             // A load error means the physical file still exists but cannot be projected safely.
@@ -212,7 +501,7 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
                 .Select(static pair => pair.Key)
                 .ToHashSet(StringComparer.Ordinal);
             var removedIds = Tasks.Keys
-                .Where(id => !taskIds.Contains(id) && !idsWithUnreadableSources.Contains(id))
+                .Where(id => !taskIds.Contains(id) && (previous != null || !idsWithUnreadableSources.Contains(id)))
                 .ToArray();
             var acceptedRemovedIds = removedIds
                 .Where(id => TryAcceptStorageRevision(id, graph.Revision))
@@ -227,14 +516,37 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
             {
                 RefreshRelations();
             }
+            else if (canReuseInitialProjection)
+            {
+                // Initial relation wiring can visit a child before its parents. Re-evaluate the
+                // action hints after all edges exist and against the current planned-start time.
+                foreach (var task in initialTaskViews)
+                {
+                    task.RefreshStatusOptions();
+                }
+            }
         }).ConfigureAwait(false);
+
+        bool IsInitialTaskStillPublished(TaskItemViewModel initialTask)
+        {
+            var current = Tasks.Lookup(initialTask.Id);
+            return current.HasValue && ReferenceEquals(current.Value, initialTask);
+        }
     }
 
     private async Task AddInitialTasksToCacheAsync(
         IEnumerable<TaskItemViewModel> initialTaskViews,
-        bool shouldYieldBetweenBatches)
+        bool shouldYieldBetweenBatches,
+        CancellationToken cancellationToken,
+        Action<int> onBatchPublished)
     {
         var batch = new List<TaskItemViewModel>(InitialLoadBatchSize);
+        var yieldForAndroidInput = isFileStorage && shouldYieldBetweenBatches && OperatingSystem.IsAndroid() &&
+            Dispatcher.UIThread.CheckAccess();
+        if (yieldForAndroidInput)
+        {
+            await YieldForStartupInputAsync();
+        }
 
         foreach (var taskView in initialTaskViews)
         {
@@ -245,12 +557,18 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
                 continue;
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+            onBatchPublished(batch.Count);
             Tasks.Edit(operations => operations.AddOrUpdate(batch));
             batch = new List<TaskItemViewModel>(InitialLoadBatchSize);
 
             // Yield only when a UI synchronization context is present, so the app stays responsive
             // without making plain test runs depend on thread-pool rescheduling between batches.
-            if (shouldYieldBetweenBatches)
+            if (yieldForAndroidInput)
+            {
+                await YieldForStartupInputAsync();
+            }
+            else if (shouldYieldBetweenBatches)
             {
                 await Task.Yield();
             }
@@ -258,8 +576,21 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
 
         if (batch.Count > 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            onBatchPublished(batch.Count);
             Tasks.Edit(operations => operations.AddOrUpdate(batch));
+            if (yieldForAndroidInput)
+            {
+                await YieldForStartupInputAsync();
+            }
         }
+    }
+
+    private static async Task YieldForStartupInputAsync()
+    {
+        // Let the Android message loop receive motion events before posting the next UI batch.
+        await Task.Delay(1);
+        await Dispatcher.Yield(DispatcherPriority.Background);
     }
 
     public async Task<TaskItemViewModel> Add(TaskItemViewModel? currentTask = null, bool isBlocked = false)
@@ -371,6 +702,7 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
 
     public async Task<TaskItemViewModel> Update(TaskItem change)
     {
+        EnsureAuthoritativeTasks();
         var connItemList = (await TaskTreeManager.UpdateTask(change)).OrderBy(t => t.CreatedDateTime).ToList();
         var last = connItemList.Last();
         TaskItemViewModel? lastViewModel = null;
@@ -415,7 +747,7 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
 
     public async Task<TaskReloadResult> ReloadTaskAsync(string taskId)
     {
-        if (disposed) return TaskReloadResult.Failed(TaskReloadFailure.SourceUnavailable);
+        if (disposed || reconcilingProvisionalTasks) return TaskReloadResult.Failed(TaskReloadFailure.SourceUnavailable);
         if (TaskTreeManager.Storage is not ITaskReloadReader reader)
             return TaskReloadResult.Failed(TaskReloadFailure.Unsupported);
         CaptureCacheSynchronizationContext();
@@ -480,11 +812,13 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
         Func<TaskGraphCommandService, Task<TaskOperationResult>> execute)
     {
         ThrowIfDisposed();
+        EnsureAuthoritativeTasks();
         CaptureCacheSynchronizationContext();
         await statusCommandGate.WaitAsync().ConfigureAwait(false);
         try
         {
             ThrowIfDisposed();
+            EnsureAuthoritativeTasks();
             var result = await execute(new TaskGraphCommandService(TaskTreeManager.Storage))
                 .ConfigureAwait(false);
             await ReconcileStatusCommandResultAsync(taskId, result).ConfigureAwait(false);
@@ -747,8 +1081,15 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
         RefreshRelations();
     }
 
+    private void EnsureAuthoritativeTasks()
+    {
+        if (reconcilingProvisionalTasks)
+            throw new InvalidOperationException(L10n.Get("CheckingCachedTasks"));
+    }
+
     private void EnsureTasksBelongToActiveSpace(params TaskItemViewModel?[] tasks)
     {
+        EnsureAuthoritativeTasks();
         if (taskContext == null)
         {
             return;
@@ -771,7 +1112,7 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
         }
     }
 
-    private static async Task<bool> MigrateTaskStatusModel(FileStorage fileStorage)
+    private static async Task<bool> MigrateTaskStatusModel(FileStorage fileStorage, CancellationToken cancellationToken)
     {
         var migrationTime = DateTimeOffset.UtcNow;
         var gitWorkTreePath = FindGitWorkTreePath(fileStorage.Path);
@@ -779,8 +1120,9 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
         var changed = 0;
         var processed = 0;
 
-        foreach (var filePath in EnumerateTaskFilePaths(fileStorage.Path))
+        foreach (var filePath in TaskStatusFileContract.EnumerateTaskFilePaths(fileStorage.Path))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string rawJson;
             JObject taskJson;
             try
@@ -855,30 +1197,6 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
         }
 
         return null;
-    }
-
-    private static IEnumerable<string> EnumerateTaskFilePaths(string tasksPath)
-    {
-        foreach (var filePath in Directory.EnumerateFiles(tasksPath))
-        {
-            var fileName = Path.GetFileName(filePath);
-            if (fileName == "migration.report" ||
-                fileName == "availability.migration.report" ||
-                fileName == "status-model.migration.report" ||
-                fileName.EndsWith(".migration.report", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            var extension = Path.GetExtension(filePath);
-            if (!string.IsNullOrEmpty(extension) &&
-                !string.Equals(extension, ".json", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            yield return filePath;
-        }
     }
 
     private static bool TryMigrateTaskStatusJson(JObject taskJson, DateTimeOffset migrationTime)

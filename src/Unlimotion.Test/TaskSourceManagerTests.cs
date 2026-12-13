@@ -324,6 +324,34 @@ public sealed class TaskSourceManagerTests : IDisposable
     }
 
     [Test]
+    public async Task ClientStorageFactory_ActivatesLocalAndServerWithoutAnAppMapper()
+    {
+        var configuration = CreateConfiguration();
+        var defaultPath = Path.Combine(_rootPath, "client-local");
+        var factory = TaskStorageFactory.CreateForClient(
+            configuration, new NotificationManagerWrapperMock(), () => defaultPath, null, null);
+
+        try
+        {
+            var local = factory.CreateConfiguredStorage();
+            await Assert.That(local.TaskTreeManager.Storage is FileStorage).IsTrue();
+            await Assert.That(factory.SourceManager.ActiveStorage).IsSameReferenceAs(local);
+
+            var server = factory.CreateServerStorage("https://example.invalid/");
+            await Assert.That(server.TaskTreeManager.Storage is ServerStorage).IsTrue();
+            await Assert.That(factory.SourceManager.ActiveStorage).IsSameReferenceAs(server);
+
+            var nextLocal = factory.CreateFileStorage(defaultPath);
+            await Assert.That((nextLocal.TaskTreeManager.Storage as FileStorage)?.Path).IsEqualTo(defaultPath);
+            await Assert.That(factory.SourceManager.ActiveStorage).IsSameReferenceAs(nextLocal);
+        }
+        finally
+        {
+            (factory.SourceManager.ActiveStorage as IDisposable)?.Dispose();
+        }
+    }
+
+    [Test]
     public async Task TaskItemViewModel_ReceivesSourceContextAndKeepsOwningStorage()
     {
         var firstStorage = new RecordingStorage();

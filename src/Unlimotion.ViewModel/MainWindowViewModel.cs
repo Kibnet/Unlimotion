@@ -6,13 +6,17 @@ using ReactiveUI;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Linq;
+using System.Reactive;
 using System.Reactive.Concurrency;
 using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using Unlimotion.TaskTree;
 using Unlimotion.ViewModel.Search;
 using Unlimotion.ViewModel.Localization;
 using DomainTaskStatus = Unlimotion.Domain.TaskStatus;
@@ -47,6 +51,9 @@ namespace Unlimotion.ViewModel
         }
         private DisposableList connectionDisposableList = new DisposableListRealization();
         internal Func<ObservableCollectionExtended<TaskWrapperViewModel>>? RootCollectionFactory { get; set; }
+        internal bool UseProvisionalStartupProjection { get; set; }
+        internal bool CompactStartupRootProjection { get; set; }
+        internal bool DeferInitialRootBinding { get; set; } = OperatingSystem.IsAndroid();
         internal IScheduler? EmojiSearchRefreshScheduler { get; set; }
         internal IScheduler? RootUiDeliveryScheduler { get; set; }
         internal IScheduler? RootSelectionRestoreScheduler { get; set; }
@@ -187,9 +194,7 @@ namespace Unlimotion.ViewModel
             CurrentSortDefinition = SortDefinitions.FirstOrDefault(s => s.MatchesPersistedValue(sortName)) ?? SortDefinitions.First();
             CurrentSortDefinitionForUnlocked = SortDefinitions.FirstOrDefault(s => s.MatchesPersistedValue(sortNameForUnlocked)) ?? SortDefinitions.First();
 
-            StatusFilters.ToObservableChangeSet()
-                .AutoRefreshOnObservable(filter => filter.WhenAnyValue(e => e.ShowTasks))
-                .Subscribe(_ => SyncLegacyVisibilityFromStatusFilters())
+            ObserveStatusFilterChanges(StatusFilters, SyncLegacyVisibilityFromStatusFilters)
                 .AddToDispose(this);
 
             SubscribeStatusFilterPersistence(LastCreatedStatusFilterSettingsSection, LastCreatedStatusFilters)
@@ -376,10 +381,30 @@ namespace Unlimotion.ViewModel
         private IDisposable SubscribeStatusFilterPersistence(
             string settingsSection,
             ReadOnlyObservableCollection<TaskStatusFilter> statusFilters) =>
-            statusFilters.ToObservableChangeSet()
+            ObserveStatusFilterChanges(statusFilters, () => PersistStatusFilters(settingsSection, statusFilters));
+
+        private static IDisposable ObserveStatusFilterChanges(
+            ReadOnlyObservableCollection<TaskStatusFilter> statusFilters, Action persist)
+        {
+            var subscribed = false;
+            var subscription = statusFilters.ToObservableChangeSet()
                 .AutoRefreshOnObservable(filter => filter.WhenAnyValue(e => e.ShowTasks))
-                .Skip(1)
-                .Subscribe(_ => PersistStatusFilters(settingsSection, statusFilters));
+                .Where(_ => subscribed)
+                .Subscribe(_ => persist());
+
+            // Each filter emits its current value on subscription. Persist the initial set once.
+            try
+            {
+                persist();
+                subscribed = true;
+                return subscription;
+            }
+            catch
+            {
+                subscription.Dispose();
+                throw;
+            }
+        }
 
         private bool IsStatusFilterSelected(DomainTaskStatus status) =>
             StatusFilters.FirstOrDefault(filter => filter.Status == status)?.ShowTasks == true;
@@ -742,17 +767,21 @@ namespace Unlimotion.ViewModel
                     return (Func<TaskItemViewModel, bool>)Predicate;
                 });
 
+        private int connectionInProgress;
+
         public Task Connect() => ConnectCore(null, storageAlreadyInitialized: false);
+
+        internal Task ConnectWithEarlyStorageInitialization(
+            ITaskStorage startupStorage,
+            Func<Task, CancellationToken, Task> initializeStorage,
+            CancellationToken cancellationToken) =>
+            ConnectCore(startupStorage, storageAlreadyInitialized: false, initializeStorage, cancellationToken);
+
+        internal Func<Task>? PublishProvisionalStartupProjection { get; private set; }
 
         public Task BindInitializedStorage(ITaskStorage storage)
         {
             ArgumentNullException.ThrowIfNull(storage);
-            storage.BindToCurrentSynchronizationContext();
-            ResetTaskSpaceSelection();
-            DetailsAreOpen = false;
-            Search.SearchText = string.Empty;
-            LastOpenedSource.Clear();
-            CurrentRelationEditor.Close();
             return ConnectCore(storage, storageAlreadyInitialized: true);
         }
 
@@ -789,13 +818,47 @@ namespace Unlimotion.ViewModel
             _lastSelectedAllTasksItem = null;
         }
 
-        private async Task ConnectCore(ITaskStorage? suppliedStorage, bool storageAlreadyInitialized)
+        private async Task ConnectCore(
+            ITaskStorage? suppliedStorage,
+            bool storageAlreadyInitialized,
+            Func<Task, CancellationToken, Task>? initializeStorage = null,
+            CancellationToken cancellationToken = default)
         {
-            IsTasksLoading = true;
-            await Task.Yield();
+            if (Interlocked.CompareExchange(ref connectionInProgress, 1, 0) != 0)
+                throw new InvalidOperationException("A task storage connection is already in progress.");
 
+            TaskCompletionSource? publicationReady = null;
+            Task? earlyInitialization = null;
+            var completed = false;
+            using var earlyLifetime = initializeStorage == null
+                ? null
+                : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             try
             {
+                if (storageAlreadyInitialized)
+                {
+                    suppliedStorage!.BindToCurrentSynchronizationContext();
+                    ResetTaskSpaceSelection();
+                    DetailsAreOpen = false;
+                    Search.SearchText = string.Empty;
+                    LastOpenedSource.Clear();
+                    CurrentRelationEditor.Close();
+                }
+
+                IsTasksLoading = true;
+                if (initializeStorage != null)
+                {
+                    EnsureCurrentStartupStorage(suppliedStorage!, cancellationToken);
+
+                    // This is the ordinary FileStorage connection, started before the first
+                    // view is constructed. Defer publication until the normal subscribers exist.
+                    await ConnectStorageAsync(suppliedStorage!.TaskTreeManager.Storage);
+                    publicationReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    earlyInitialization = initializeStorage(publicationReady.Task, earlyLifetime!.Token);
+                }
+
+                await Task.Yield();
+                cancellationToken.ThrowIfCancellationRequested();
                 IsInitialized = false;
                 foreach (var panel in EmojiFilterCopyPanels) panel.Detach();
                 connectionDisposableList.Dispose();
@@ -848,13 +911,9 @@ namespace Unlimotion.ViewModel
                 Disposable.Create(() => storage.OnConnectionError -= connectionErrorHandler)
                     .AddToDispose(connectionDisposableList);
 
-                if (!storageAlreadyInitialized)
+                if (!storageAlreadyInitialized && earlyInitialization == null)
                 {
-                    var connected = await storage.Connect();
-                    if (!connected)
-                    {
-                        throw new InvalidOperationException("The task storage rejected the connection.");
-                    }
+                    await ConnectStorageAsync(storage);
                 }
                 taskRepository = taskStorage;
 
@@ -880,7 +939,7 @@ namespace Unlimotion.ViewModel
 
             taskRepository.Tasks
                 .Connect()
-                .AutoRefreshOnObservable(m => m.WhenAny(m => m.Emoji, c => c.Value == null))
+                .AutoRefreshOnObservable(ObserveEmojiKeyChanges)
                 .Group(m => m.Emoji)
                 .Transform(m =>
                 {
@@ -910,7 +969,7 @@ namespace Unlimotion.ViewModel
 
             taskRepository.Tasks
                 .Connect()
-                .AutoRefreshOnObservable(m => m.WhenAny(m => m.Emoji, c => c.Value == null))
+                .AutoRefreshOnObservable(ObserveEmojiKeyChanges)
                 .Group(m => m.Emoji)
                 .Transform(m =>
                 {
@@ -1154,6 +1213,7 @@ namespace Unlimotion.ViewModel
 
             var wasAllTasksSearchActive = false;
             var rootItems = RootCollectionFactory?.Invoke() ?? new ObservableCollectionExtended<TaskWrapperViewModel>();
+            ReadOnlyObservableCollection<TaskWrapperViewModel>? pendingRootBinding = null;
             var emojiRootFilter = _emojiFilters.ToObservableChangeSet()
                 .AutoRefreshOnObservable(filter => filter.WhenAnyValue(e => e.ShowTasks))
                 .AutoRefreshOnObservable(filter => this.Search.WhenAnyValue(s => s.SearchText)
@@ -1224,30 +1284,23 @@ namespace Unlimotion.ViewModel
                     return (Func<TaskItemViewModel, bool>)Predicate;
                 });
 
-            var rootChanges = taskRepository.Tasks
-                .Connect()
-                .AutoRefreshOnObservable(m => m.Parents.ToObservableChangeSet())
-                .AutoRefreshOnObservable(m => m.WhenAny(
-                    m => m.IsCanBeCompleted,
-                    m => m.Status,
-                    m => m.UnlockedDateTime, (c, s, u) => c.Value && s.Value != DomainTaskStatus.Archived))
+            TaskWrapperActions CreateRootActions(bool deferRemoveCommand) => TrackExpansionState(new TaskWrapperActions
+            {
+                ChildSelector = m => m.ContainsTasks.ToObservableChangeSet(),
+                RemoveAction = RemoveTask,
+                GetBreadScrumbs = BredScrumbsAlgorithms.WrapperParent,
+                SortComparer = sortObservable,
+                Filter = new() { allTasksStatusFilter, emojiExcludeFilter },
+                DeferRemoveCommand = deferRemoveCommand
+            }, "AllTasksTree");
+
+            var sharedRootActions = CompactStartupRootProjection ? CreateRootActions(deferRemoveCommand: true) : null;
+            var rootChanges = ObserveRootTaskChanges(taskRepository.Tasks.Connect(), CompactStartupRootProjection)
                 .Filter(allTasksStatusFilter)
                 .Filter(searchTopFilter)
                 .Filter(emojiRootFilter)
                 .Filter(emojiExcludeFilter)
-                .Transform(item =>
-                {
-                    var actions = TrackExpansionState(new TaskWrapperActions
-                    {
-                        ChildSelector = m => m.ContainsTasks.ToObservableChangeSet(),
-                        RemoveAction = RemoveTask,
-                        GetBreadScrumbs = BredScrumbsAlgorithms.WrapperParent,
-                        SortComparer = sortObservable,
-                        Filter = new() { allTasksStatusFilter, emojiExcludeFilter },
-                    }, "AllTasksTree");
-                    var wrapper = new TaskWrapperViewModel(null, item, actions);
-                    return wrapper;
-                })
+                .Transform(item => new TaskWrapperViewModel(null, item, sharedRootActions ?? CreateRootActions(false)))
                 .Sort(sortObservable)
                 .TreatMovesAsRemoveAdd();
 
@@ -1273,8 +1326,19 @@ namespace Unlimotion.ViewModel
                     })
                     .AddToDispose(connectionDisposableList);
 
-                _currentItems = new ReadOnlyObservableCollection<TaskWrapperViewModel>(rootItems);
-                CurrentAllTasksItems = _currentItems;
+                var collection = new ReadOnlyObservableCollection<TaskWrapperViewModel>(rootItems);
+                if (DeferInitialRootBinding && ownerThreadId != null && !storageAlreadyInitialized &&
+                    !Settings.IsServerMode && ReferenceEquals(CurrentAllTasksItems, EmptyTaskWrappers))
+                {
+                    // The loading overlay hides the tree. Attach the reconciled collection once
+                    // to avoid rebuilding the visual tree on each growing batch.
+                    pendingRootBinding = collection;
+                }
+                else
+                {
+                    _currentItems = collection;
+                    CurrentAllTasksItems = collection;
+                }
             }, SynchronizationContext.Current, RxSchedulers.MainThreadScheduler);
 
             #endregion Roots
@@ -1906,10 +1970,32 @@ namespace Unlimotion.ViewModel
                 .Subscribe(_ => CurrentRelationEditor.Close())
                 .AddToDispose(connectionDisposableList);
 
-                if (!storageAlreadyInitialized)
+                if (earlyInitialization != null)
+                {
+                    EnsureCurrentStartupStorage(taskStorage, cancellationToken);
+                    if (UseProvisionalStartupProjection)
+                        PublishProvisionalStartupProjection = ShowProvisionalProjectionAsync;
+                    publicationReady!.SetResult();
+                    await earlyInitialization;
+                    EnsureCurrentStartupStorage(taskStorage, cancellationToken);
+                }
+                else if (!storageAlreadyInitialized)
                 {
                     await taskStorage.Init();
                 }
+                if (pendingRootBinding != null)
+                {
+                    await BindRootProjectionOnOwner(_ =>
+                    {
+                        if (!ReferenceEquals(taskRepository, taskStorage)) return;
+                        if (earlyInitialization != null)
+                            EnsureCurrentStartupStorage(taskStorage, cancellationToken);
+                        _currentItems = pendingRootBinding;
+                        CurrentAllTasksItems = pendingRootBinding;
+                    }, SynchronizationContext.Current, RxSchedulers.MainThreadScheduler);
+                }
+                if (earlyInitialization != null)
+                    EnsureCurrentStartupStorage(taskStorage, cancellationToken);
                 NotifyTaskStatusMigrationIfNeeded(taskStorage);
                 foreach (var taskItem in taskRepository.Tasks.Items)
                 {
@@ -1917,12 +2003,65 @@ namespace Unlimotion.ViewModel
                 }
                 RegisterCommands();
 
+                if (earlyInitialization != null)
+                    EnsureCurrentStartupStorage(taskStorage, cancellationToken);
                 IsInitialized = true;
+                completed = true;
+
+                async Task ShowProvisionalProjectionAsync()
+                {
+                    EnsureCurrentStartupStorage(taskStorage, cancellationToken);
+                    if (pendingRootBinding != null)
+                    {
+                        _currentItems = pendingRootBinding;
+                        CurrentAllTasksItems = pendingRootBinding;
+                        pendingRootBinding = null;
+                    }
+                    IsShowingProvisionalTasks = true;
+                    // Let the first interactive frame render before competing for CPU with the scan.
+                    await Task.Yield();
+                    EnsureCurrentStartupStorage(taskStorage, cancellationToken);
+                }
             }
             finally
             {
-                IsTasksLoading = false;
+                try
+                {
+                    if (earlyInitialization != null && !publicationReady!.Task.IsCompleted)
+                    {
+                        earlyLifetime!.Cancel();
+                        publicationReady.TrySetCanceled(earlyLifetime.Token);
+                        try { await earlyInitialization; }
+                        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                    }
+
+                    PublishProvisionalStartupProjection = null;
+                    if (IsShowingProvisionalTasks && !completed)
+                    {
+                        ResetTaskSpaceSelection();
+                        DetailsAreOpen = false;
+                    }
+                    IsShowingProvisionalTasks = false;
+                    IsTasksLoading = false;
+                }
+                finally
+                {
+                    Volatile.Write(ref connectionInProgress, 0);
+                }
             }
+        }
+
+        private void EnsureCurrentStartupStorage(ITaskStorage storage, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(storage, _getTaskStorage?.Invoke()))
+                throw new InvalidOperationException("The startup task storage has changed.");
+        }
+
+        private static async Task ConnectStorageAsync(IStorage storage)
+        {
+            if (!await storage.Connect())
+                throw new InvalidOperationException("The task storage rejected the connection.");
         }
 
         private void NotifyTaskStatusMigrationIfNeeded(ITaskStorage taskStorage)
@@ -2167,6 +2306,35 @@ namespace Unlimotion.ViewModel
             yield return ArchivedEmoji;
             yield return LastOpenedEmoji;
             yield return RoadmapEmoji;
+        }
+
+        internal static bool ProbeDirectEmojiKeyObserver { get; set; }
+
+        private static IObservable<bool> ObserveEmojiKeyChanges(TaskItemViewModel task)
+        {
+            if (!ProbeDirectEmojiKeyObserver)
+                return task.WhenAny(item => item.Emoji, change => change.Value == null);
+
+            return Observable.Create<bool>(observer =>
+            {
+                var properties = (INotifyPropertyChanged)task;
+                var destination = Observer.Synchronize(observer);
+                void OnPropertyChanged(object? sender, PropertyChangedEventArgs args)
+                {
+                    if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(TaskItemViewModel.Emoji))
+                        destination.OnNext(task.Emoji == null);
+                }
+
+                properties.PropertyChanged += OnPropertyChanged;
+                try { destination.OnNext(task.Emoji == null); }
+                catch
+                {
+                    properties.PropertyChanged -= OnPropertyChanged;
+                    throw;
+                }
+
+                return Disposable.Create(() => properties.PropertyChanged -= OnPropertyChanged);
+            });
         }
 
         private void ObserveEmojiMetadata(IObservableCache<TaskItemViewModel, string> group, EmojiFilter filter)
@@ -3000,7 +3168,11 @@ namespace Unlimotion.ViewModel
             }
         }
         public string Title { get; set; }
+        [AlsoNotifyFor(nameof(IsInitialTaskLoadingOverlayVisible))]
         public bool IsTasksLoading { get; private set; }
+        [AlsoNotifyFor(nameof(IsInitialTaskLoadingOverlayVisible))]
+        public bool IsShowingProvisionalTasks { get; private set; }
+        public bool IsInitialTaskLoadingOverlayVisible => IsTasksLoading && !IsShowingProvisionalTasks;
         public bool AllTasksMode { get; set; }
         public bool UnlockedMode { get; set; }
         public bool InProgressMode { get; set; }
@@ -3021,6 +3193,73 @@ namespace Unlimotion.ViewModel
         public ReadOnlyObservableCollection<TaskWrapperViewModel> CurrentAllTasksItems { get; set; }
 
         internal const int MaximumPendingRootBatches = 4096;
+
+        internal static IObservable<IChangeSet<TaskItemViewModel, string>> ObserveRootTaskChanges(
+            IObservable<IChangeSet<TaskItemViewModel, string>> tasks, bool compact = false) => tasks
+                .Transform(task => new RootTaskState(task, ReadRootTaskState(task)))
+                .AutoRefreshOnObservable(state => Observable.Create<object>(observer =>
+                {
+                    var task = state.Task;
+                    var properties = (INotifyPropertyChanged)task;
+                    if (compact)
+                    {
+                        var serialized = Observer.Synchronize(observer);
+                        void OnParentsChanged(object? _, NotifyCollectionChangedEventArgs __) => serialized.OnNext(task);
+                        void OnTaskChanged(object? _, PropertyChangedEventArgs args)
+                        {
+                            if (ChangesRootState(args))
+                                serialized.OnNext(task);
+                        }
+
+                        var parents = task.Parents;
+                        parents.CollectionChanged += OnParentsChanged;
+                        properties.PropertyChanged += OnTaskChanged;
+                        return ConfirmInitialState(Disposable.Create(() =>
+                        {
+                            parents.CollectionChanged -= OnParentsChanged;
+                            properties.PropertyChanged -= OnTaskChanged;
+                        }), serialized);
+                    }
+
+                    var changes = task.Parents.ObserveCollectionChanges()
+                        .Select(change => (object)change)
+                        .Merge(Observable.FromEventPattern<PropertyChangedEventHandler, PropertyChangedEventArgs>(
+                                handler => properties.PropertyChanged += handler,
+                                handler => properties.PropertyChanged -= handler)
+                            .Where(change => ChangesRootState(change.EventArgs))
+                            .Select(change => (object)change));
+                    return ConfirmInitialState(changes.Subscribe(observer), observer);
+
+                    IDisposable ConfirmInitialState(IDisposable subscription, IObserver<object> destination)
+                    {
+                        // AutoRefresh attaches after forwarding Add/Update. Catch up only when a
+                        // synchronous downstream observer has already changed the task's state.
+                        try
+                        {
+                            if (state.BeforeDelivery != ReadRootTaskState(task))
+                                destination.OnNext(task);
+                            return subscription;
+                        }
+                        catch
+                        {
+                            subscription.Dispose();
+                            throw;
+                        }
+                    }
+                }))
+                .Transform(state => state.Task);
+
+        private static bool ChangesRootState(PropertyChangedEventArgs args) =>
+            string.IsNullOrEmpty(args.PropertyName) ||
+            args.PropertyName is nameof(TaskItemViewModel.IsCanBeCompleted) or
+                nameof(TaskItemViewModel.Status) or nameof(TaskItemViewModel.UnlockedDateTime);
+
+        private readonly record struct RootTaskState(TaskItemViewModel Task,
+            (int ParentCount, bool CanComplete, DomainTaskStatus Status, DateTimeOffset? UnlockedAt) BeforeDelivery);
+
+        private static (int, bool, DomainTaskStatus, DateTimeOffset?) ReadRootTaskState(TaskItemViewModel task) =>
+            (task.Parents.Count, task.IsCanBeCompleted, task.Status, task.UnlockedDateTime);
+
         // A context's presence does not identify the UI thread. Capture the owner from
         // work actually run by the UI scheduler; Connect awaits the completed initial bind.
         // Context-free model callers retain their synchronous current-thread projection.

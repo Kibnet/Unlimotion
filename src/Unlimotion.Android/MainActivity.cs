@@ -210,6 +210,8 @@ public class MainActivity : AvaloniaMainActivity
                 new UnlimotionClientOptions
                 {
                     DefaultTaskStoragePath = tasksPath,
+                    StartupCheckpointDirectory = context.CacheDir is { } cacheDirectory
+                        ? Path.Combine(cacheDirectory.AbsolutePath, "TaskCheckpoints") : null,
                     GetAbsolutePath = path => Path.Combine(dataDir, path),
                     PrepareFileStoragePathAsync = context is MainActivity activity
                         ? activity.EnsureFileStoragePathAccessAsync

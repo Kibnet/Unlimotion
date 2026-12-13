@@ -10,6 +10,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -169,6 +170,11 @@ namespace Unlimotion.Views
         {
             TaskHistory = new TaskHistoryPaneViewModel(new GitTaskHistoryProvider());
             InitializeComponent();
+            if (OperatingSystem.IsAndroid())
+            {
+                EnableRootTaskVirtualization();
+            }
+
             EmbeddedHotkeyHelpPanel.CloseRequested += (_, _) => HideHotkeyHelp();
             AddHandler(KeyDownEvent, MainControl_OnKeyDown, RoutingStrategies.Tunnel);
             AddHandler(GotFocusEvent, MainControl_OnGotFocus, RoutingStrategies.Tunnel);
@@ -177,6 +183,70 @@ namespace Unlimotion.Views
             DataContextChanged += MainWindow_DataContextChanged;
             AttachedToVisualTree += MainControl_OnAttachedToVisualTree;
             DetachedFromVisualTree += MainControl_OnDetachedFromVisualTree;
+        }
+
+        private TreeView? _virtualRootTaskTree;
+
+        internal void EnableRootTaskVirtualization()
+        {
+            if (_virtualRootTaskTree is not null)
+            {
+                return;
+            }
+
+            var tree = AllTasksTree;
+            _virtualRootTaskTree = tree;
+            tree.ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel { CacheLength = 0.5 });
+            tree.SelectionChanged += (_, _) =>
+            {
+                if (tree.SelectedItem is not TaskWrapperViewModel selected ||
+                    tree.TreeContainerFromItem(selected) is not null)
+                {
+                    return;
+                }
+
+                var source = tree.ItemsSource;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!tree.IsAttachedToVisualTree() || !ReferenceEquals(tree.ItemsSource, source) ||
+                        !ReferenceEquals(tree.SelectedItem, selected) || tree.TreeContainerFromItem(selected) is not null)
+                    {
+                        return;
+                    }
+
+                    // ItemsControl.ScrollIntoView resolves only direct items. Realizing the
+                    // expanded root lets TreeView realize and scroll to the selected descendant.
+                    var root = selected;
+                    while (root.Parent is { } parent)
+                    {
+                        root = parent;
+                    }
+
+                    tree.ScrollIntoView(root);
+                }, DispatcherPriority.Loaded);
+            };
+        }
+
+        private static IEnumerable<TaskWrapperViewModel> EnumerateExpandedItems(IEnumerable<TaskWrapperViewModel> roots)
+        {
+            var pending = new Stack<TaskWrapperViewModel>(roots.Reverse());
+            var visited = new HashSet<TaskWrapperViewModel>(ReferenceEqualityComparer.Instance);
+            while (pending.TryPop(out var item))
+            {
+                if (!visited.Add(item))
+                {
+                    continue;
+                }
+
+                yield return item;
+                if (item.IsExpanded)
+                {
+                    foreach (var child in item.SubTasks.Reverse())
+                    {
+                        pending.Push(child);
+                    }
+                }
+            }
         }
 
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -2730,7 +2800,8 @@ namespace Unlimotion.Views
 
         private bool FocusCurrentTaskInlineTitleEditor(TreeView tree, string? currentTaskId)
         {
-            if (string.IsNullOrWhiteSpace(currentTaskId))
+            if (DataContext is MainWindowViewModel { IsShowingProvisionalTasks: true } ||
+                string.IsNullOrWhiteSpace(currentTaskId))
             {
                 return false;
             }
@@ -3049,7 +3120,25 @@ namespace Unlimotion.Views
                         break;
                     }
                     case TreeCommandKind.SelectAll:
-                        tree.SelectAll();
+                        if (ReferenceEquals(tree, _virtualRootTaskTree) && GetTreeRoots(tree) is { } allRoots)
+                        {
+                            var desired = EnumerateExpandedItems(allRoots).ToArray();
+                            var selectedItems = tree.SelectedItems;
+                            foreach (var removed in selectedItems.Cast<object>().Except(desired).ToArray())
+                            {
+                                selectedItems.Remove(removed);
+                            }
+
+                            foreach (var added in desired.Except(selectedItems.OfType<TaskWrapperViewModel>()).ToArray())
+                            {
+                                selectedItems.Add(added);
+                            }
+                        }
+                        else
+                        {
+                            tree.SelectAll();
+                        }
+
                         break;
                     case TreeCommandKind.CopyOutline:
                     {

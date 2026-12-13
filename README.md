@@ -32,7 +32,7 @@ Ready-to-run self-contained published builds are available on the [latest GitHub
 | Linux x64 (.deb) | `Unlimotion-v<version>.deb` | Preview. Compatibility with current Debian releases has not yet been verified. |
 | macOS x64 | `Unlimotion-osx-Setup.pkg` or `Unlimotion-osx-Portable.zip` | Intel build. The project does not currently publish verified Developer ID signing and notarization evidence. |
 | macOS arm64 | `Unlimotion-osx-arm64-Setup.pkg` or `Unlimotion-osx-arm64-Portable.zip` | Apple Silicon build. The project does not currently publish verified Developer ID signing and notarization evidence. |
-| Android arm64 | `Unlimotion-v<version>-android-arm64.apk` | Sideloaded APK. The project declares Android 6.0 / API 23 as its minimum; this is not a universal device-compatibility guarantee. |
+| Android arm64 | `Unlimotion-v<version>-android-arm64.apk` | Sideloaded APK. New builds require Android 7.0 (API 24) or newer. |
 | Android x64 | `Unlimotion-v<version>-android-x64.apk` | Sideloaded APK, primarily for x86_64 devices and emulators; the same Android minimum-version caveat applies. |
 
 - For a Windows or macOS portable ZIP, extract the archive before starting the included application.

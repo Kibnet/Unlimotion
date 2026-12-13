@@ -17,7 +17,7 @@ env:
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   DOTNET_NUGET_SIGNATURE_VERIFICATION: "false"
   ANDROID_API_LEVEL: 24
-  ANDROID_PLATFORM: android-36
+  ANDROID_PLATFORM: android-37.0
   ANDROID_BUILD_TOOLS: 35.0.0
   ANDROID_NDK_VERSION: 27.2.12479018
   OPENSSL_VERSION: 3.0.14
@@ -35,7 +35,7 @@ jobs:
         ref: ${{ github.sha }}
         submodules: recursive
 
-    - name: Setup .NET 10 SDK
+    - name: Setup .NET SDK
       uses: actions/setup-dotnet@v4
       with:
         global-json-file: global.json
@@ -178,6 +178,10 @@ jobs:
           local missing=0
 
           for native_library in \
+            libcoreclr.so \
+            libassembly-store.so \
+            libmonodroid.so \
+            libxamarin-app.so \
             libgit2-3f4182d.so \
             libssl.so \
             libssl.so.3 \
@@ -252,7 +256,7 @@ jobs:
             -p:JavaSdkDirectory="${JAVA_HOME}" \
             "${build_args[@]}"
 
-          apk_search_root="src/Unlimotion.Android/bin/Release/net10.0-android/${rid}"
+          apk_search_root="src/Unlimotion.Android/bin/Release/net11.0-android/${rid}"
           apk_path="$(find "$apk_search_root" -type f -name '*-Signed.apk' | head -n 1)"
           if [ -z "$apk_path" ]; then
             echo "Signed APK not found for $rid under $apk_search_root" >&2
@@ -269,6 +273,11 @@ jobs:
           esac
 
           validate_runtime_symbols "$apk_path" "$abi"
+          badging="$("${ANDROID_SDK_ROOT}/build-tools/${ANDROID_BUILD_TOOLS}/aapt" dump badging "$apk_path")"
+          if ! grep -Fx "sdkVersion:'${ANDROID_API_LEVEL}'" <<<"$badging" >/dev/null; then
+            echo "APK ${apk_path} must declare minSdk ${ANDROID_API_LEVEL}." >&2
+            exit 1
+          fi
 
           asset_name="Unlimotion-${rid}.apk"
           if [ "${GITHUB_EVENT_NAME}" = "release" ]; then

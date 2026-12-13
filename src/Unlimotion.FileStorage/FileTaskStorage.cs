@@ -25,11 +25,11 @@ public partial class FileTaskStorage : IStorage, IStorageMutationObservation, IT
     private static readonly AsyncLocal<HashSet<string>?> HeldDirectoryLocks = new();
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> DirectorySemaphores =
         new(FilePathComparer);
-    private readonly ConcurrentDictionary<string, TaskItem> _tasks = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, string> _taskFilePaths = new(StringComparer.Ordinal);
+    private ConcurrentDictionary<string, TaskItem> _tasks = new(StringComparer.Ordinal);
+    private ConcurrentDictionary<string, string> _taskFilePaths = new(StringComparer.Ordinal);
     // A failed watcher parse may remove the current graph mapping. Reload must still
     // diagnose the last known source file instead of mistaking an alias for deletion.
-    private readonly ConcurrentDictionary<string, string> _reloadTaskFilePaths = new(StringComparer.Ordinal);
+    private ConcurrentDictionary<string, string> _reloadTaskFilePaths = new(StringComparer.Ordinal);
     private readonly FileTaskStorageOptions _options;
     private readonly object _liveGraphSync = new();
     private TaskGraphReadResult? _liveGraph;
@@ -295,18 +295,25 @@ public partial class FileTaskStorage : IStorage, IStorageMutationObservation, IT
         return await ReadDirectoryCoreAsync();
     }
 
-    private async Task<FileTaskStorageDirectoryReadResult> ReadDirectoryCoreAsync()
+    private Task<FileTaskStorageDirectoryReadResult> ReadDirectoryCoreAsync() =>
+        ReadDirectoryCoreAsync(populateRuntimeCaches: true, CancellationToken.None);
+
+    private async Task<FileTaskStorageDirectoryReadResult> ReadDirectoryCoreAsync(
+        bool populateRuntimeCaches, CancellationToken cancellationToken)
     {
         var tasks = new List<TaskItem>();
         var taskFiles = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var sourceHashes = new Dictionary<string, byte[]>(FilePathComparer);
         var loadErrors = new List<FileTaskStorageLoadError>();
+        var checkpointBudget = populateRuntimeCaches ? null : new CheckpointReadBudget();
 
         foreach (var file in EnumerateTaskFiles())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var (task, sourceHash) = await Task.Run(() => DeserializeTaskSnapshot(file));
+                var (task, sourceHash) = await Task.Run(() => DeserializeTaskSnapshot(file,
+                    checkpointBudget, cancellationToken));
                 if (task == null || string.IsNullOrWhiteSpace(task.Id))
                 {
                     loadErrors.Add(new FileTaskStorageLoadError(file, "File does not contain a task with non-empty Id."));
@@ -328,10 +335,13 @@ public partial class FileTaskStorage : IStorage, IStorageMutationObservation, IT
                 }
 
                 files.Add(file);
-                var stored = TaskItemSnapshot.Clone(task);
-                _tasks.AddOrUpdate(task.Id, stored, (_, _) => stored);
-                _taskFilePaths.AddOrUpdate(task.Id, file, (_, _) => file);
-                _reloadTaskFilePaths[task.Id] = file;
+                if (populateRuntimeCaches)
+                {
+                    var stored = TaskItemSnapshot.Clone(task);
+                    _tasks.AddOrUpdate(task.Id, stored, (_, _) => stored);
+                    _taskFilePaths.AddOrUpdate(task.Id, file, (_, _) => file);
+                    _reloadTaskFilePaths[task.Id] = file;
+                }
             }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
             {
@@ -615,6 +625,7 @@ public partial class FileTaskStorage : IStorage, IStorageMutationObservation, IT
 
     private void NotifyStorageBytesMayHaveChanged()
     {
+        Interlocked.Increment(ref _checkpointMutationGeneration);
         if (StorageBytesMayHaveChanged == null) return;
         foreach (EventHandler subscriber in StorageBytesMayHaveChanged.GetInvocationList())
         {
@@ -801,7 +812,8 @@ public partial class FileTaskStorage : IStorage, IStorageMutationObservation, IT
         return JsonRepairingReader.DeserializeWithRepair<TaskItem>(fullPath, serializer, saveRepairedSidecar: false);
     }
 
-    private (TaskItem? Task, byte[] Hash) DeserializeTaskSnapshot(string fullPath)
+    private (TaskItem? Task, byte[] Hash) DeserializeTaskSnapshot(string fullPath,
+        CheckpointReadBudget? checkpointBudget = null, CancellationToken cancellationToken = default)
     {
         byte[] content;
         using (var stream = new FileStream(
@@ -811,7 +823,13 @@ public partial class FileTaskStorage : IStorage, IStorageMutationObservation, IT
                    FileShare.ReadWrite | FileShare.Delete))
         using (var buffer = new MemoryStream())
         {
-            stream.CopyTo(buffer);
+            if (checkpointBudget != null)
+            {
+                Checkpoints.CacheCodec.Check(stream.Length <= checkpointBudget.Remaining, "Detached source byte budget");
+                Checkpoints.CheckpointSource.CopyBounded(stream, buffer, checkpointBudget.Remaining, cancellationToken);
+                checkpointBudget.Remaining -= buffer.Length;
+            }
+            else stream.CopyTo(buffer);
             content = buffer.ToArray();
         }
 
@@ -1336,6 +1354,7 @@ public partial class FileTaskStorage : IStorage, IStorageMutationObservation, IT
     {
         lock (_liveGraphSync)
         {
+            Interlocked.Increment(ref _checkpointRecoveryGeneration);
             Interlocked.Increment(ref _liveGraphInvalidationGeneration);
             _liveGraphNeedsReload = true;
             _liveGraphRequiresFullReload = true;

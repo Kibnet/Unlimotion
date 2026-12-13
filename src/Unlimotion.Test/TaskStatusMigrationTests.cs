@@ -12,6 +12,37 @@ namespace Unlimotion.Test;
 public class TaskStatusMigrationTests
 {
     [Test]
+    [Arguments("{\"Status\":0,\"StatusHistory\":[null]}", true)]
+    [Arguments("{\"status\":0,\"STATUSHISTORY\":[null],\"extra\":{\"items\":[0]}}", true)]
+    [Arguments("{\"Status\":0,\"StatusHistory\":[null],\"IsCompleted\":false}", false)]
+    [Arguments("{\"Status\":0,\"StatusHistory\":[null],\"StatusHistory\":[]}", false)]
+    [Arguments("{\"Status\":0,\"statushistory\":[],\"StatusHistory\":[null]}", false)]
+    [Arguments("{\"Status\":0,\"StatusHistory\":[null],\"extra\":[1,}", false)]
+    [Arguments("{\"Status\":0,\"StatusHistory\":[null]} {}", false)]
+    public async Task CheckpointStatusEligibility_OnlySkipsFilesThatMainWouldLeaveUnchanged(string json, bool expected)
+    {
+        var eligible = Unlimotion.Storage.TaskStatusFileContract.HasModernTaskStatusJson(System.Text.Encoding.UTF8.GetBytes(json));
+        await Assert.That(eligible).IsEqualTo(expected);
+        if (eligible)
+        {
+            var migrate = typeof(UnifiedTaskStorage)
+                .GetMethod("TryMigrateTaskStatusJson", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+                .CreateDelegate<Func<Newtonsoft.Json.Linq.JObject, DateTimeOffset, bool>>();
+            await Assert.That(migrate(Newtonsoft.Json.Linq.JObject.Parse(json), DateTimeOffset.UnixEpoch)).IsFalse();
+        }
+    }
+
+    [Test]
+    public async Task CheckpointStatusEligibility_LeavesUnsupportedEncodingAndLongNumbersForOrdinaryLoading()
+    {
+        const string json = "{\"Status\":0,\"StatusHistory\":[null]}";
+        var utf16 = System.Text.Encoding.Unicode.GetPreamble().Concat(System.Text.Encoding.Unicode.GetBytes(json)).ToArray();
+        var longInteger = json[..^1] + ",\"extra\":[" + new string('1', 381) + "]}";
+        await Assert.That(Unlimotion.Storage.TaskStatusFileContract.HasModernTaskStatusJson(utf16)).IsFalse();
+        await Assert.That(Unlimotion.Storage.TaskStatusFileContract.HasModernTaskStatusJson(System.Text.Encoding.UTF8.GetBytes(longInteger))).IsFalse();
+    }
+
+    [Test]
     public async Task Init_OldActiveTask_MigratesToNotReadyAndRemovesLegacyFields()
     {
         var tempDir = CreateTempDirectory();
