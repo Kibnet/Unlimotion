@@ -196,7 +196,18 @@ namespace Unlimotion.Views
 
             var tree = AllTasksTree;
             _virtualRootTaskTree = tree;
-            tree.ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel { CacheLength = 0.5 });
+            tree.ItemsPanel = new FuncTemplate<Panel?>(() =>
+            {
+                var panel = new VirtualizingStackPanel { CacheLength = 0.5 };
+                if (DataContext is MainWindowViewModel { IsShowingProvisionalTasks: true })
+                {
+                    // Realize only the visible rows for the first layout. Prefetch
+                    // the scrolling buffer once the first frame has been rendered.
+                    panel.CacheLength = 0;
+                    Dispatcher.UIThread.Post(() => panel.CacheLength = 0.5, DispatcherPriority.Background);
+                }
+                return panel;
+            });
             tree.SelectionChanged += (_, _) =>
             {
                 if (tree.SelectedItem is not TaskWrapperViewModel selected ||

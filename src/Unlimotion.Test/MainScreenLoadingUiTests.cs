@@ -298,6 +298,86 @@ public class MainScreenLoadingUiTests
     }
 
     [Test]
+    public async Task LazyStartup_OpensSortedFirstPageAndKeepsSelectionWhileSearchFills()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            using var fixture = new FileTaskStorageCheckpointTests.Fixture();
+            for (var i = 0; i < 140; i++)
+            {
+                var id = $"lazy-{i:000}";
+                var item = Newtonsoft.Json.Linq.JObject.Parse(FileTaskStorageCheckpointTests.Json(id));
+                item["Title"] = $"Row {i:000}";
+                if (i == 139) item["ContainsTasks"] = new Newtonsoft.Json.Linq.JArray("lazy-000");
+                if (i == 0) item["ParentTasks"] = new Newtonsoft.Json.Linq.JArray("lazy-139");
+                File.WriteAllText(Path.Combine(fixture.Tasks, id), item.ToString());
+            }
+
+            using var backing = new ProvisionalStartupFileStorage(fixture.Tasks, fixture.Cache);
+            await Assert.That(await backing.WriteStartupCheckpointAsync()).IsTrue();
+            using var context = TestMainWindowContext.Create(TimeSpan.Zero, backing);
+            var vm = context.MainWindowViewModel;
+            vm.DeferInitialRootBinding = true;
+            vm.UseProvisionalStartupProjection = true;
+            vm.CompactStartupRootProjection = true;
+            vm.CurrentSortDefinition = vm.SortDefinitions.Single(sort => sort.Id == "title-descending");
+            var storage = context.TaskStorage;
+            var visible = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startup = vm.ConnectWithEarlyStorageInitialization(storage,
+                (publication, token) => storage.InitFromProvisionalCheckpoint(publication, async () =>
+                {
+                    await vm.PublishProvisionalStartupProjection!();
+                    visible.SetResult();
+                    await resume.Task.WaitAsync(token);
+                }, token, overlapVerification: true, firstPage: vm.CaptureStartupPage()), CancellationToken.None);
+
+            var view = new MainScreen { DataContext = vm };
+            view.FindControl<MainControl>("MainControl")!.EnableRootTaskVirtualization();
+            var window = CreateWindow(view);
+            window.Show();
+            try
+            {
+                await visible.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                var tree = FindControlByAutomationId<TreeView>(view, "AllTasksTree");
+                await Assert.That(tree.Items.Count).IsEqualTo(StartupTaskPage.Size);
+                await Assert.That(storage.Tasks.Count).IsEqualTo(StartupTaskPage.Size + 1);
+                await Assert.That(storage.Tasks.Lookup("lazy-001").HasValue).IsFalse();
+                var first = tree.Items.OfType<TaskWrapperViewModel>().First();
+                await Assert.That(first.Id).IsEqualTo("lazy-139");
+                await Assert.That(first.SubTasks.Single().Id).IsEqualTo("lazy-000");
+                tree.SelectedItem = first;
+                vm.DetailsAreOpen = true;
+                await Assert.That(WaitFor(() => ReferenceEquals(vm.CurrentTaskItem, first.TaskItem))).IsTrue();
+                await Assert.That(vm.Settings.IsSourceMutationBlocked).IsTrue();
+                await Assert.That(FindControlByAutomationId<TextBox>(view, "CurrentTaskTitleTextBox").IsReadOnly).IsTrue();
+
+                resume.TrySetResult();
+                await startup.WaitAsync(TimeSpan.FromSeconds(15));
+                await Assert.That(storage.Tasks.Count).IsEqualTo(141);
+                await Assert.That(tree.Items.Count).IsEqualTo(140);
+                await Assert.That(tree.SelectedItem).IsSameReferenceAs(first);
+                await Assert.That(vm.CurrentTaskItem).IsSameReferenceAs(first.TaskItem);
+                await Assert.That(vm.Settings.IsSourceMutationBlocked).IsFalse();
+                vm.Search.SearchText = "Row 001";
+                await Assert.That(await TestHelpers.WaitUntilAsync(() => tree.Items.Count == 1 &&
+                    tree.Items.OfType<TaskWrapperViewModel>().First().Id == "lazy-001", TimeSpan.FromSeconds(5))).IsTrue();
+            }
+            finally
+            {
+                resume.TrySetResult();
+                try { await startup.WaitAsync(TimeSpan.FromSeconds(15)); }
+                finally
+                {
+                    window.Close();
+                    await backing.WaitForStartupCheckpointIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                }
+            }
+        }, CancellationToken.None);
+    }
+
+    [Test]
     [Arguments("{}", "comfort", true, false, null)]
     [Arguments("""{"AllTasks":{"ShowWanted":""}}""", "comfort", true, false, null)]
     [Arguments("""{"AllTasks":{"ShowWanted":null}}""", "comfort", true, false, null)]

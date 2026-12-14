@@ -101,6 +101,51 @@ public sealed class StartupCheckpointLifecycleTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    public async Task LazyStartup_CancelClearsPublishedAndPrefetchedModels(bool duringFill)
+    {
+        using var fixture = new Fixture();
+        for (var index = 0; index < 130; index++)
+        {
+            var id = $"deferred-{index}";
+            File.WriteAllText(Path.Combine(fixture.Tasks, id), Json(id));
+        }
+        using var backing = new RuntimeStorage(fixture.Tasks, fixture.Cache);
+        await Assert.That(await backing.WriteStartupCheckpointAsync()).IsTrue();
+        using var storage = new UnifiedTaskStorage(new TaskTreeManager(backing));
+        using var cancellation = new CancellationTokenSource();
+        var initialized = false;
+        storage.Initiated += (_, _) => initialized = true;
+        // Hold the independent file scan before commit so the assertion below
+        // does not depend on which worker wins the race against cancellation.
+        backing.Phase = (phase, token) => phase == "restore-before-commit"
+            ? Task.Delay(Timeout.Infinite, token) : Task.CompletedTask;
+        var count = 0;
+        var published = 0;
+        using var subscription = storage.Tasks.Connect().Subscribe(changes =>
+        {
+            published += changes.Adds;
+            if (duringFill && published > StartupTaskPage.Size) cancellation.Cancel();
+        });
+        var startup = storage.InitFromProvisionalCheckpoint(Task.CompletedTask, () =>
+        {
+            count = storage.Tasks.Count;
+            if (!duringFill) cancellation.Cancel();
+            return Task.CompletedTask;
+        }, cancellation.Token, overlapVerification: true,
+            firstPage: new StartupTaskPage("comfort", [DomainTaskStatus.Prepared]));
+
+        await Assert.That(async () => await startup.WaitAsync(TimeSpan.FromSeconds(10)))
+            .Throws<OperationCanceledException>();
+        await Assert.That(count).IsEqualTo(StartupTaskPage.Size);
+        await Assert.That(published).IsEqualTo(StartupTaskPage.Size + (duringFill ? StartupTaskPage.BatchSize : 0));
+        await Assert.That(storage.Tasks.Count).IsEqualTo(0);
+        await Assert.That(backing.StartupCheckpointWasRestored).IsFalse();
+        await Assert.That(initialized).IsFalse();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task ProvisionalVerification_LeavesTaskPublicationAndMutationBehindTheirGates(bool cancel)
     {
         using var fixture = new Fixture();

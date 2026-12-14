@@ -24,7 +24,7 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
 {
     private const int AvailabilityMigrationVersion = 2;
     private const int StatusModelMigrationVersion = 1;
-    private const int InitialLoadBatchSize = 64;
+    private const int InitialLoadBatchSize = StartupTaskPage.BatchSize;
     private const string StatusModelMigrationBackupDirectoryName = "status-model.migration.backup";
     private readonly bool isFileStorage;
     private readonly TaskItemViewModelContext? taskContext;
@@ -68,13 +68,13 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
         InitCore(publicationReady, cancellationToken);
 
     internal Task InitFromProvisionalCheckpoint(Task publicationReady, Func<Task> showProvisionalTasks,
-        CancellationToken cancellationToken, bool overlapVerification = false) =>
+        CancellationToken cancellationToken, bool overlapVerification = false, StartupTaskPage? firstPage = null) =>
         InitCore(publicationReady, cancellationToken, showProvisionalTasks: showProvisionalTasks,
-            overlapVerification: overlapVerification);
+            overlapVerification: overlapVerification, firstPage: firstPage);
 
     private async Task InitCore(Task? publicationReady, CancellationToken cancellationToken,
         Func<Task>? showProvisionalTasks = null,
-        bool overlapVerification = false)
+        bool overlapVerification = false, StartupTaskPage? firstPage = null)
     {
         TaskCompletionSource initialization;
         lock (initializationLock)
@@ -91,7 +91,7 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
         try
         {
             using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cacheLifetime.Token);
-            await InitializeAsync(publicationReady, lifetime.Token, showProvisionalTasks, overlapVerification);
+            await InitializeAsync(publicationReady, lifetime.Token, showProvisionalTasks, overlapVerification, firstPage);
         }
         finally
         {
@@ -105,7 +105,7 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
     }
 
     private async Task InitializeAsync(Task? publicationReady, CancellationToken cancellationToken,
-        Func<Task>? showProvisionalTasks, bool overlapVerification)
+        Func<Task>? showProvisionalTasks, bool overlapVerification, StartupTaskPage? firstPage)
     {
         cancellationToken.ThrowIfCancellationRequested();
         CaptureCacheSynchronizationContext(replaceExisting: true);
@@ -126,7 +126,7 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
         {
             if (showProvisionalTasks != null && TaskTreeManager.Storage is FileStorage { Watcher: IRawDatabaseWatcher } files)
             {
-                var provisional = await Task.Run(() => PrepareProvisionalTasks(files, cancellationToken), cancellationToken);
+                var provisional = await Task.Run(() => PrepareProvisionalTasks(files, firstPage, cancellationToken), cancellationToken);
                 if (provisional is { } preview)
                 {
                     initialTaskViews = preview.Views;
@@ -178,17 +178,33 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
         bool overlapVerification, CancellationToken cancellationToken, Action<int> onBatchPublished)
     {
         using var verificationLifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var verification = overlapVerification ? StartVerification() : null;
+        var hasMore = views.Count < preview.Tasks.Count;
+        var verification = overlapVerification && !hasMore ? StartVerification() : null;
         try
         {
             await publicationReady.WaitAsync(cancellationToken);
+            // Give the native window a turn to present its first surface before
+            // attaching the tree. A dispatcher continuation alone can run inline.
+            if (hasMore && OperatingSystem.IsAndroid() && Dispatcher.UIThread.CheckAccess())
+                await YieldForStartupInputAsync();
             Console.WriteLine($"Unlimotion278 provisional-publication-start ticks={Stopwatch.GetTimestamp()}");
-            await AddInitialTasksToCacheAsync(views, SynchronizationContext.Current != null,
-                cancellationToken, onBatchPublished);
+            if (hasMore)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                onBatchPublished(views.Count);
+                Tasks.Edit(cache => cache.AddOrUpdate(views));
+            }
+            else
+            {
+                await AddInitialTasksToCacheAsync(views, SynchronizationContext.Current != null,
+                    cancellationToken, onBatchPublished);
+            }
             await showProvisionalTasks();
             cancellationToken.ThrowIfCancellationRequested();
 
             verification ??= StartVerification();
+            if (hasMore)
+                await PublishRemainingTasksAsync(preview, views, cancellationToken, onBatchPublished);
             var current = await verification ??
                 throw new InvalidOperationException("The startup file graph could not be reconciled.");
             await FinishFileStartupAsync(files, views, 0, cancellationToken, preview, current);
@@ -214,6 +230,57 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
             Console.WriteLine($"Unlimotion276 verification-ready ticks={Stopwatch.GetTimestamp()}");
             return authoritative;
         }, verificationLifetime.Token);
+    }
+
+    private async Task PublishRemainingTasksAsync(TaskGraphReadResult preview, List<TaskItemViewModel> views,
+        CancellationToken cancellationToken, Action<int> onBatchPublished)
+    {
+        // Overlap creation of one batch with UI delivery of the preceding one.
+        // Keep ownership of pending VMs explicit if a subscriber throws or startup is cancelled.
+        var visible = views.Select(view => view.Id).ToHashSet(StringComparer.Ordinal);
+        using var chunks = preview.Tasks.Where(task => !visible.Contains(task.Id))
+            .Chunk(InitialLoadBatchSize).GetEnumerator();
+        Task<List<TaskItemViewModel>>? NextBatch()
+        {
+            if (!chunks.MoveNext()) return null;
+            var chunk = chunks.Current;
+            return Task.Run(() => BuildPrivateStartupModels(chunk, cancellationToken), cancellationToken);
+        }
+
+        var pending = NextBatch();
+        try
+        {
+            while (pending != null)
+            {
+                var batch = await pending;
+                pending = null;
+                views.AddRange(batch);
+                cancellationToken.ThrowIfCancellationRequested();
+                pending = NextBatch();
+                onBatchPublished(batch.Count);
+                Tasks.Edit(cache => cache.AddOrUpdate(batch));
+                if (OperatingSystem.IsAndroid() && Dispatcher.UIThread.CheckAccess())
+                    await YieldForStartupInputAsync();
+            }
+        }
+        finally
+        {
+            if (pending != null)
+            {
+                try
+                {
+                    foreach (var task in await pending)
+                        RunStartupCleanup(task.Dispose);
+                }
+                catch (Exception error) { Debug.WriteLine(error); }
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        // Published VMs may already be selected or expanded. Resolve their
+        // edges in place on the owner thread, before enabling any writes.
+        Relations.Rebuild(views);
+        Console.WriteLine($"Unlimotion startup-models-ready count={views.Count} ticks={Stopwatch.GetTimestamp()}");
     }
 
     private async Task PublishInitialTasksAsync(List<TaskItemViewModel> initialTaskViews, long initialRevision,
@@ -265,13 +332,13 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
     }
 
     private (TaskGraphReadResult Graph, List<TaskItemViewModel> Views)? PrepareProvisionalTasks(
-        FileStorage files, CancellationToken cancellationToken)
+        FileStorage files, StartupTaskPage? firstPage, CancellationToken cancellationToken)
     {
         var graph = files.ReadProvisionalStartupCheckpoint(cancellationToken);
         if (graph == null || graph.Tasks.Count == 0)
             return null;
 
-        var views = BuildPrivateStartupModels(graph.Tasks.ToArray(), cancellationToken);
+        var views = BuildPrivateStartupModels(firstPage?.Select(graph) ?? graph.Tasks.ToArray(), cancellationToken);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();

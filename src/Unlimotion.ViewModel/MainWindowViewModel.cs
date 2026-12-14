@@ -585,19 +585,6 @@ namespace Unlimotion.ViewModel
 
             GuardTaskMutationCommands();
 
-            //Select CurrentTaskItem from all tabs
-            this.WhenAnyValue(m => m.CurrentAllTasksItem)
-                .Subscribe(m =>
-                {
-                    if (m != null)
-                    {
-                        _lastSelectedAllTasksItem = m.TaskItem;
-                        if (CurrentTaskItem != m.TaskItem)
-                            CurrentTaskItem = m.TaskItem;
-                    }
-                })
-                .AddToDispose(connectionDisposableList);
-
             this.WhenAnyValue(m => m.CurrentUnlockedItem)
                 .Subscribe(m =>
                 {
@@ -777,6 +764,9 @@ namespace Unlimotion.ViewModel
             CancellationToken cancellationToken) =>
             ConnectCore(startupStorage, storageAlreadyInitialized: false, initializeStorage, cancellationToken);
 
+        internal StartupTaskPage CaptureStartupPage() =>
+            new(CurrentSortDefinition.Id, StatusFilters.Where(filter => filter.ShowTasks).Select(filter => filter.Status));
+
         internal Func<Task>? PublishProvisionalStartupProjection { get; private set; }
 
         public Task BindInitializedStorage(ITaskStorage storage)
@@ -916,6 +906,19 @@ namespace Unlimotion.ViewModel
                     await ConnectStorageAsync(storage);
                 }
                 taskRepository = taskStorage;
+
+                // Rows can be selected before the edit commands are registered.
+                this.WhenAnyValue(m => m.CurrentAllTasksItem)
+                    .Subscribe(m =>
+                    {
+                        if (m != null)
+                        {
+                            _lastSelectedAllTasksItem = m.TaskItem;
+                            if (CurrentTaskItem != m.TaskItem)
+                                CurrentTaskItem = m.TaskItem;
+                        }
+                    })
+                    .AddToDispose(connectionDisposableList);
 
                 // Retain a missing open card so its detached local draft can still be copied.
                 // Explicit deletion/navigation clears the card through its existing commands.
@@ -1304,12 +1307,14 @@ namespace Unlimotion.ViewModel
                 .Sort(sortObservable)
                 .TreatMovesAsRemoveAdd();
 
+            var resetThreshold = UseProvisionalStartupProjection && earlyInitialization != null
+                ? StartupTaskPage.ResetThreshold : 1;
             await BindRootProjectionOnOwner(ownerThreadId =>
             {
                 (ownerThreadId == null
                     ? rootChanges.ObserveOn(CurrentThreadScheduler.Instance)
                     : DeliverRootProjection(rootChanges, RootUiDeliveryScheduler ?? RxSchedulers.MainThreadScheduler, ownerThreadId.Value, RootDeliveryTrace))
-                    .Bind(rootItems, new SortedObservableCollectionAdaptor<TaskWrapperViewModel, string>(1))
+                    .Bind(rootItems, new SortedObservableCollectionAdaptor<TaskWrapperViewModel, string>(resetThreshold))
                     .Subscribe(_ =>
                     {
                         var isSearchActive = !string.IsNullOrWhiteSpace(Search.SearchText);
@@ -2038,6 +2043,7 @@ namespace Unlimotion.ViewModel
                     PublishProvisionalStartupProjection = null;
                     if (IsShowingProvisionalTasks && !completed)
                     {
+                        LastOpenedSource.Clear();
                         ResetTaskSpaceSelection();
                         DetailsAreOpen = false;
                     }
@@ -3207,7 +3213,9 @@ namespace Unlimotion.ViewModel
                         void OnParentsChanged(object? _, NotifyCollectionChangedEventArgs __) => serialized.OnNext(task);
                         void OnTaskChanged(object? _, PropertyChangedEventArgs args)
                         {
-                            if (ChangesRootState(args))
+                            // Deferred children can inherit their parent emoji after
+                            // the user has already started a search.
+                            if (ChangesRootState(args) || args.PropertyName == nameof(TaskItemViewModel.GetAllEmoji))
                                 serialized.OnNext(task);
                         }
 

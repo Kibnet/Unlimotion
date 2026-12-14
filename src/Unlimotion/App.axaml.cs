@@ -1915,8 +1915,10 @@ public class App : Application
                             {
                                 await vm.PublishProvisionalStartupProjection!();
                                 await Dispatcher.Yield(DispatcherPriority.Background);
+                                // Allow Android to submit the frame before starting both workers.
+                                await Task.Delay(1, token);
                                 Console.WriteLine($"Unlimotion268 provisional-list ticks={Stopwatch.GetTimestamp()}");
-                            }, token, overlapVerification: true)
+                            }, token, overlapVerification: true, firstPage: vm.CaptureStartupPage())
                             : startupStorage.InitBeforePublication,
                         cancellationToken);
                     if (useCachedAndroidStartup)
