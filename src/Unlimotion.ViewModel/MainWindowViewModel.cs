@@ -1826,6 +1826,24 @@ namespace Unlimotion.ViewModel
                 LastOpenedItems = _lastOpenedItems;
             }
 
+            void RememberOpenedTask(TaskItemViewModel task, DateTimeOffset opened)
+            {
+                var actions = TrackExpansionState(new TaskWrapperActions
+                {
+                    ChildSelector = m => m.ContainsTasks.ToObservableChangeSet(),
+                    RemoveAction = m => RemoveTask(m),
+                    GetBreadScrumbs = BredScrumbsAlgorithms.FirstTaskParent,
+                }, "LastOpenedTree");
+                var wrapper = new TaskWrapperViewModel(null, task, actions)
+                {
+                    SpecialDateTime = opened
+                };
+                LastOpenedSource.Add(wrapper);
+            }
+
+            restoreOpenedTask = RememberOpenedTask;
+            System.Reactive.Disposables.Disposable.Create(() => restoreOpenedTask = null)
+                .AddToDispose(connectionDisposableList);
             this.WhenAnyValue(m => m.CurrentTaskItem, m => m.DetailsAreOpen)
                 .Subscribe(item =>
                 {
@@ -1837,17 +1855,7 @@ namespace Unlimotion.ViewModel
                             return;
                         }
 
-                        var actions = TrackExpansionState(new TaskWrapperActions
-                        {
-                            ChildSelector = m => m.ContainsTasks.ToObservableChangeSet(),
-                            RemoveAction = m => RemoveTask(m),
-                            GetBreadScrumbs = BredScrumbsAlgorithms.FirstTaskParent,
-                        }, "LastOpenedTree");
-                        var wrapper = new TaskWrapperViewModel(null, item.Item1, actions)
-                        {
-                            SpecialDateTime = DateTimeOffset.Now
-                        };
-                        LastOpenedSource.Add(wrapper);
+                        RememberOpenedTask(item.Item1, DateTimeOffset.Now);
                     }
                 })
                 .AddToDispose(connectionDisposableList);
@@ -3429,6 +3437,18 @@ namespace Unlimotion.ViewModel
 
         private ReadOnlyObservableCollection<TaskWrapperViewModel> _graphItems = EmptyTaskWrappers;
         
+        internal void RestoreOpenedTasks(IEnumerable<(string Id, DateTimeOffset Opened)> visits)
+        {
+            if (taskRepository == null || LastOpenedSource.Count != 0) return;
+            foreach (var (id, opened) in visits)
+            {
+                var item = taskRepository.Tasks.Lookup(id);
+                if (item.HasValue && !item.Value.IsMissingFromStorage) restoreOpenedTask?.Invoke(item.Value, opened);
+            }
+        }
+
+        private Action<TaskItemViewModel, DateTimeOffset>? restoreOpenedTask;
+
         public SourceList<TaskWrapperViewModel> LastOpenedSource { get; set; } = new SourceList<TaskWrapperViewModel>();
 
         public TaskItemViewModel? CurrentTaskItem { get; set; }

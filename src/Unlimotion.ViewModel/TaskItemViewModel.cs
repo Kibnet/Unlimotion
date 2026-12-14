@@ -197,7 +197,7 @@ namespace Unlimotion.ViewModel
             })
             .DistinctUntilChanged();
 
-        private bool HasPendingEditableChanges
+        internal bool HasPendingEditableChanges
         {
             get
             {

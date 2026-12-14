@@ -1015,6 +1015,133 @@ public class MainScreenLoadingUiTests
         }, CancellationToken.None);
     }
 
+    [Test]
+    public async Task CachedView_OpensBeforeModelsAndTransfersOnlyTheLiveSelection()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            using var fixture = new FileTaskStorageCheckpointTests.Fixture();
+            using var context = TestMainWindowContext.Create(TimeSpan.Zero);
+            await context.Storage.BulkInsert(Enumerable.Range(0, 80).Select(i => new TaskItem
+            {
+                Id = $"view-{i:000}", Title = $"Live {i:000}", IsCanBeCompleted = true,
+                CreatedDateTime = DateTimeOffset.UnixEpoch.AddDays(i + 1)
+            }));
+            var vm = context.MainWindowViewModel;
+            var preferences = StartupViewCache.Preferences(vm);
+            var view = new MainScreen { DataContext = vm };
+            var control = view.FindControl<MainControl>("MainControl")!;
+            control.EnableRootTaskVirtualization();
+            var host = new Panel { Children = { view } };
+            var window = CreateWindow(host);
+            window.Show();
+            try
+            {
+                await vm.Connect();
+                var tree = control.FindControl<TreeView>("AllTasksTree")!;
+                await Assert.That(WaitFor(() => tree.Items.Count >= 80 && tree.GetRealizedContainers().Any(), 6000)).IsTrue();
+                var scroll = tree.GetVisualDescendants().OfType<ScrollViewer>().First();
+                scroll.Offset = new Vector(0, 480);
+                await Assert.That(WaitFor(() => scroll.Offset.Y > 0)).IsTrue();
+                Dispatcher.UIThread.RunJobs();
+                var saved = control.CaptureStartupView(vm)!;
+                await Assert.That(saved.Rows.Length).IsEqualTo(StartupViewCache.Limit);
+                await Assert.That(saved.Rows[0].Id == ((TaskWrapperViewModel)tree.Items[0]!).Id).IsFalse();
+                await Assert.That(saved.Preferences).IsEqualTo(preferences);
+                var checkpoint = Path.Combine(fixture.Cache, "graph");
+                var cache = new StartupViewCache(checkpoint, "A");
+                saved.Rows[1] = saved.Rows[1] with { Title = "Old title" };
+                cache.Write(saved with { Details = false });
+                var copy = cache.Read(preferences)!;
+                await Assert.That(new StartupViewCache(checkpoint, "B").Read(preferences)).IsNull();
+                await Assert.That(cache.Read("changed")).IsNull();
+                var preview = new StartupTaskList(copy, vm.OpenSettings);
+                host.Children.Add(preview);
+                Dispatcher.UIThread.RunJobs();
+                var row = FindControlByAutomationId<Button>(preview, "StartupRow1");
+                Click(window, row);
+                await Assert.That(preview.Selection?.Id).IsEqualTo(copy.Rows[1].Id);
+                await Assert.That(preview.Details).IsTrue();
+                await Assert.That(preview.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(text => text.Text == "Old title" && text.IsEffectivelyVisible)).IsTrue();
+                scroll.Offset = default;
+                control.RestoreStartupView(vm, preview);
+                host.Children.Remove(preview);
+                await Assert.That(WaitFor(() => scroll.Offset.Y > 0 && vm.DetailsAreOpen)).IsTrue();
+                await Assert.That(vm.CurrentTaskItem?.Id).IsEqualTo(copy.Rows[1].Id);
+                await Assert.That(vm.CurrentTaskItem?.Title == "Old title").IsFalse();
+                await Assert.That(vm.DetailsAreOpen).IsTrue();
+                var stale = new StartupTaskList(copy with { Details = true,
+                    Selection = copy.Rows[1] with { Id = "missing" } }, vm.OpenSettings);
+                control.RestoreStartupView(vm, stale);
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(vm.DetailsAreOpen).IsFalse();
+                await Assert.That(stale.TryBack()).IsTrue();
+                var file = Directory.GetFiles(fixture.Cache, "*.view2").Single();
+                var bytes = File.ReadAllBytes(file);
+                bytes[^1] ^= 1;
+                File.WriteAllBytes(file, bytes);
+                await Assert.That(cache.Read(preferences)).IsNull();
+                cache.Write(copy);
+                File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-8));
+                await Assert.That(cache.Read(preferences)).IsNull();
+                cache.Write(null);
+                await Assert.That(File.Exists(file)).IsFalse();
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Test]
+    public async Task CachedView_RestoresLastOpenedTabAndVisitDateAfterDelayedScreenCreation()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            using var context = TestMainWindowContext.Create(TimeSpan.Zero);
+            var vm = context.MainWindowViewModel;
+            var date = DateTimeOffset.UtcNow.AddDays(-3);
+            var item = new SavedTaskRow("task-1", "Cached task", "", Unlimotion.Domain.TaskStatus.Prepared, [], false);
+            var saved = new SavedTaskView("LastOpened", "Loaded", StartupViewCache.Preferences(vm),
+                new SavedViewFilters([], [], [], [], null, false, null, null), [item], item, false,
+                [new SavedVisit("task-1", date), new SavedVisit("deleted", date)]);
+            var preview = new StartupTaskList(saved, vm.OpenSettings);
+            var host = new Panel { Children = { preview } };
+            var window = CreateWindow(host);
+            window.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                Click(window, FindControlByAutomationId<Button>(preview, "StartupRow0"));
+                await Assert.That(preview.Details).IsTrue();
+                await Assert.That(vm.IsInitialized).IsFalse();
+                await Assert.That(preview.TryBack()).IsTrue();
+                vm.Search.SearchText = saved.Search;
+                await vm.Connect();
+                var screen = new MainScreen { DataContext = vm };
+                host.Children.Insert(0, screen);
+                var control = screen.FindControl<MainControl>("MainControl")!;
+                control.RestoreStartupView(vm, preview);
+                host.Children.Remove(preview);
+                await Assert.That(WaitFor(() => vm.LastOpenedMode && vm.LastOpenedItems.Count == 1)).IsTrue();
+                await Assert.That(vm.LastOpenedItems.Single().SpecialDateTime).IsEqualTo((DateTimeOffset?)date);
+                var again = control.CaptureStartupView(vm)!;
+                await Assert.That(again.Tab).IsEqualTo("LastOpened");
+                await Assert.That(again.Search).IsEqualTo("Loaded");
+                await Assert.That(again.Rows[0].Title).IsEqualTo("Loaded task");
+                await Assert.That(again.Details).IsFalse();
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     private static Window CreateWindow(Control content)
     {
         return new Window

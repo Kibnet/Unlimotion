@@ -39,7 +39,7 @@ using Live.Avalonia;
 
 namespace Unlimotion;
 
-public class App : Application
+public partial class App : Application
 {
     private const string AutomationCurrentTaskIdEnvironmentVariable = "UNLIMOTION_AUTOMATION_CURRENT_TASK_ID";
     private const string AutomationOpenDetailsEnvironmentVariable = "UNLIMOTION_AUTOMATION_OPEN_DETAILS";
@@ -274,11 +274,11 @@ public class App : Application
 
         if (Dispatcher.UIThread.CheckAccess())
         {
-            return viewModel.TryHandleTaskCardBackGesture();
+            return (Current as App)?.startupList?.TryBack() == true || viewModel.TryHandleTaskCardBackGesture();
         }
 
         return Dispatcher.UIThread
-            .InvokeAsync(() => viewModel.TryHandleTaskCardBackGesture())
+            .InvokeAsync(() => (Current as App)?.startupList?.TryBack() == true || viewModel.TryHandleTaskCardBackGesture())
             .GetAwaiter()
             .GetResult();
     }
@@ -1867,20 +1867,7 @@ public class App : Application
         ISingleViewApplicationLifetime lifetime, MainWindowViewModel vm, UnifiedTaskStorage startupStorage)
     {
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(startupStorage.LifetimeToken);
-        var startup = InitializeStartupViewModelAsync(vm, startupStorage, cancellation.Token);
-        try
-        {
-            lifetime.MainView = CreateSingleViewMainView(vm);
-        }
-        catch
-        {
-            cancellation.Cancel();
-            throw;
-        }
-        finally
-        {
-            _ = ObserveAndroidStartupAsync(startup, cancellation);
-        }
+        _ = ObserveAndroidStartupAsync(ShowAndroidViewAsync(lifetime, vm, startupStorage, cancellation), cancellation);
     }
 
     private static async Task ObserveAndroidStartupAsync(Task startup, CancellationTokenSource cancellation)
@@ -1947,6 +1934,7 @@ public class App : Application
             vm.ManagerWrapper?.ErrorToast(L10n.Format("ConnectStorageFailed", ex.Message, hint));
         }
 
+        _startupHadLink = _taskDeepLinkCoordinator?.HasPending == true;
         _taskDeepLinkStartupCompleted = true;
         if (vm.IsInitialized) _taskDeepLinkCoordinator?.ProcessPending();
         ShowSettingsRecoveryWarning();

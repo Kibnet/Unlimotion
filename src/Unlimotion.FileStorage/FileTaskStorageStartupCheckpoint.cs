@@ -35,6 +35,15 @@ public partial class FileTaskStorage
         lock (_checkpointCommitSync) _checkpointWritesStopped = true;
     }
 
+    internal string? GetViewCacheSource()
+    {
+        try
+        {
+            return !Directory.Exists(Path) || HasPendingCheckpointJournal() ? null : GetCheckpointPath();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     private string? GetCheckpointPath()
     {
         if (!_options.UseDirectoryLock || string.IsNullOrWhiteSpace(_options.StartupCheckpointDirectory)) return null;
