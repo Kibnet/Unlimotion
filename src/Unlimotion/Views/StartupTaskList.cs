@@ -24,7 +24,9 @@ internal sealed class StartupTaskList : Border
     {
         View = view;
         Selection = view.Selection;
-        Background = Application.Current?.ActualThemeVariant == ThemeVariant.Dark ? Brushes.Black : Brushes.White;
+        // Android can resolve the system theme only after the control joins the visual tree.
+        ActualThemeVariantChanged += (_, _) => UpdateBackground();
+        UpdateBackground();
         var body = new Grid { RowDefinitions = new RowDefinitions("64,*") };
         var settings = new Button { Content = L10n.Get("Settings"), VerticalAlignment = VerticalAlignment.Center };
         settings.Click += (_, _) => openSettings();
@@ -64,12 +66,17 @@ internal sealed class StartupTaskList : Border
         list.Content = rows;
         Grid.SetRow(list, 1);
         body.Children.Add(list);
-        card.Background = Background;
         card.IsVisible = false;
         Grid.SetRow(card, 1);
         body.Children.Add(card);
         Child = body;
         if (view.Details && Selection != null) Open(Selection);
+    }
+
+    private void UpdateBackground()
+    {
+        Background = ActualThemeVariant == ThemeVariant.Dark ? Brushes.Black : Brushes.White;
+        card.Background = Background;
     }
 
     private void Open(SavedTaskRow row)

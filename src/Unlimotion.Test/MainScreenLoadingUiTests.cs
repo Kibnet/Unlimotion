@@ -1097,6 +1097,51 @@ public class MainScreenLoadingUiTests
     }
 
     [Test]
+    public async Task CachedView_TracksWindowThemeAfterAttachmentForListAndCard()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            var row = new SavedTaskRow("task-1", "Cached task", "", Unlimotion.Domain.TaskStatus.Prepared, [], false);
+            var view = new SavedTaskView("AllTasks", "", "",
+                new SavedViewFilters([], [], [], [], null, false, null, null), [row], null, false, []);
+            var preview = new StartupTaskList(view, () => { });
+            var host = new ContentControl
+            {
+                Padding = new Thickness(0, 40, 0, 12),
+                HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Stretch,
+                Content = preview
+            };
+            var window = CreateWindow(host);
+            window.RequestedThemeVariant = ThemeVariant.Dark;
+            window.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                var button = FindControlByAutomationId<Button>(preview, "StartupRow0");
+                await Assert.That(preview.TranslatePoint(default, window)!.Value.Y >= 40).IsTrue();
+                await Assert.That(preview.Background).IsEqualTo((Avalonia.Media.IBrush?)Avalonia.Media.Brushes.Black);
+                Click(window, button);
+                await Assert.That(preview.Details).IsTrue();
+                var title = preview.GetVisualDescendants().OfType<TextBlock>()
+                    .Single(t => t.Text == row.Title && t.FontSize == 19);
+                var card = title.GetVisualAncestors().OfType<Border>().First(b => b.Parent is Grid);
+                await Assert.That(card.Background).IsEqualTo((Avalonia.Media.IBrush?)Avalonia.Media.Brushes.Black);
+                window.RequestedThemeVariant = ThemeVariant.Light;
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(preview.Background).IsEqualTo((Avalonia.Media.IBrush?)Avalonia.Media.Brushes.White);
+                await Assert.That(card.Background).IsEqualTo((Avalonia.Media.IBrush?)Avalonia.Media.Brushes.White);
+                await Assert.That(preview.TryBack()).IsTrue();
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Test]
     public async Task CachedView_RestoresLastOpenedTabAndVisitDateAfterDelayedScreenCreation()
     {
         await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));

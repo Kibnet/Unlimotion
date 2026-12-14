@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Unlimotion.ViewModel;
@@ -43,7 +44,7 @@ public partial class App
             try { view = ViewCache(vm)?.Read(StartupViewCache.Preferences(vm)); }
             catch (Exception ex) { Debug.WriteLine(ex); }
         }
-        Panel? host = null;
+        ContentControl? host = null;
         var settingsRequested = false;
         MainScreen? screen = null;
         void EnsureScreen()
@@ -51,15 +52,15 @@ public partial class App
             if (screen != null) return;
             screen = CreateSingleViewMainView(vm);
             if (host == null) lifetime.MainView = screen;
-            else host.Children.Insert(0, screen);
+            else host.Content = screen;
         }
 
         void OpenSettings()
         {
             settingsRequested = true;
             EnsureScreen();
+            startupList = null;
             vm.OpenSettings();
-            if (startupList != null) host?.Children.Remove(startupList);
         }
 
         if (view != null)
@@ -69,7 +70,13 @@ public partial class App
         }
         if (startupList != null && view != null)
         {
-            host = new Panel { Children = { startupList } };
+            // The Android TopLevel applies system insets to the root control's Padding.
+            host = new ContentControl
+            {
+                Content = startupList,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                VerticalContentAlignment = VerticalAlignment.Stretch
+            };
             lifetime.MainView = host;
             Console.WriteLine($"Unlimotion301 preview-list ticks={Stopwatch.GetTimestamp()}");
             // The first Android layout can still be behind the system splash screen.
@@ -121,7 +128,6 @@ public partial class App
         }
         finally
         {
-            if (startupList != null) host?.Children.Remove(startupList);
             startupList = null;
         }
     }
