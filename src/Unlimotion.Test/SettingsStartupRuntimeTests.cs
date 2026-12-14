@@ -62,7 +62,7 @@ public sealed class SettingsStartupRuntimeTests
                          "_configuration", "_storageFactory", "_scheduler", "_mainWindowViewModel",
                          "_automaticUpdateTimer", "_taskSpaceSettingsQueue", "_backupService",
                          "_activeTaskSpaceConfiguration", "_taskSpaceCoordinator", "_startupUpdateSettings",
-                         "_mapper", "_dialogs", "_taskMoveService"
+                         "_gitStatusSourceBinding", "_dialogs", "_taskMoveService"
                      })
             {
                 if (Field<object>(runtime.App, field) != null)
@@ -181,7 +181,8 @@ public sealed class SettingsStartupRuntimeTests
     }
 
     private static T? Field<T>(App app, string name) where T : class =>
-        (T?)typeof(App).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!
+        (T?)(typeof(App).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+             ?? throw new MissingFieldException(typeof(App).FullName, name))
             .GetValue(app);
 
     private static FieldInfo StaticField(string name) =>

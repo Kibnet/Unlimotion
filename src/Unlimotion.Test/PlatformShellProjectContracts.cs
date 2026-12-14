@@ -22,7 +22,8 @@ internal static class PlatformShellProjectContracts
     {
         var project = LoadProject("src/Unlimotion.Android/Unlimotion.Android.csproj");
 
-        await Assert.That(GetProperty(project, "TargetFramework")).IsEqualTo("net10.0-android");
+        await Assert.That(GetProperty(project, "TargetFramework")).IsEqualTo("net11.0-android");
+        await Assert.That(GetProperty(project, "SupportedOSPlatformVersion")).IsEqualTo("24");
         await Assert.That(GetProperty(project, "RuntimeIdentifiers")!.Split(';')).Contains("android-arm64");
         await Assert.That(GetProperty(project, "RuntimeIdentifiers")!.Split(';')).Contains("android-x64");
 
