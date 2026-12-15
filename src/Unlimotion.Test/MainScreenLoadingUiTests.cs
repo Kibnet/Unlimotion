@@ -323,6 +323,9 @@ public class MainScreenLoadingUiTests
             vm.CompactStartupRootProjection = true;
             vm.CurrentSortDefinition = vm.SortDefinitions.Single(sort => sort.Id == "title-descending");
             var storage = context.TaskStorage;
+            // The first page is checked with publication paused. Full UI hydration is
+            // a functional assertion, with a separate deadlock guard for slower CI hosts.
+            var hydrationTimeout = TimeSpan.FromMinutes(1);
             var visible = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var startup = vm.ConnectWithEarlyStorageInitialization(storage,
@@ -354,7 +357,7 @@ public class MainScreenLoadingUiTests
                 await Assert.That(FindControlByAutomationId<TextBox>(view, "CurrentTaskTitleTextBox").IsReadOnly).IsTrue();
 
                 resume.TrySetResult();
-                await startup.WaitAsync(TimeSpan.FromSeconds(15));
+                await startup.WaitAsync(hydrationTimeout);
                 await Assert.That(storage.Tasks.Count).IsEqualTo(141);
                 await Assert.That(tree.Items.Count).IsEqualTo(140);
                 await Assert.That(tree.SelectedItem).IsSameReferenceAs(first);
@@ -367,7 +370,7 @@ public class MainScreenLoadingUiTests
             finally
             {
                 resume.TrySetResult();
-                try { await startup.WaitAsync(TimeSpan.FromSeconds(15)); }
+                try { await startup.WaitAsync(hydrationTimeout); }
                 finally
                 {
                     window.Close();

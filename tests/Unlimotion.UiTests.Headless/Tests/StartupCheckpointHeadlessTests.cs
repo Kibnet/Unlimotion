@@ -62,13 +62,20 @@ public sealed class StartupCheckpointHeadlessTests
                     title.Focus(); title.SetCurrentValue(TextBox.TextProperty, "First edit after cache hit");
                     Dispatcher.UIThread.RunJobs();
                 });
-                await WaitForUi(() => vm.CurrentTaskItem!.Title == "First edit after cache hit" &&
-                    JObject.Parse(ReadTaskText(Path.Combine(tasks, taskId)))["Title"]!.Value<string>() == "First edit after cache hit",
-                    () => "VM title=" + vm.CurrentTaskItem?.Title + "; persisted=" + ReadTaskText(Path.Combine(tasks, taskId)));
+                // A changed editor value can precede the writer releasing the task file.
+                // Keep pumping the UI while waiting for the actual persisted version.
+                JObject? saved = null;
+                await WaitForUi(() =>
+                {
+                    if (vm.CurrentTaskItem!.Title != "First edit after cache hit") return false;
+                    try { saved = JObject.Parse(ReadTaskText(Path.Combine(tasks, taskId))); }
+                    catch (IOException ex) when ((ex.HResult & 0xFFFF) is 32 or 33) { return false; }
+                    return saved["Title"]?.Value<string>() == "First edit after cache hit";
+                }, () => $"VM title={vm.CurrentTaskItem?.Title}; last persisted title={saved?["Title"]}");
                 await ShowAndAssertTitle(hit, "First edit after cache hit");
                 Capture(hit, "03-first-edit-persisted");
 
-                var parent = JObject.Parse(ReadTaskText(Path.Combine(tasks, taskId)));
+                var parent = saved!;
                 var child = JObject.Parse(ReadTaskText(Path.Combine(tasks, childId)));
                 parent["Title"] = "External title after cache hit"; parent["ContainsTasks"] = new JArray(childId);
                 child["Title"] = "External child after cache hit"; child["ParentTasks"] = new JArray(taskId);
