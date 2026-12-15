@@ -1,0 +1,118 @@
+name: Clean up closed PR caches
+
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  cleanup:
+    if: github.repository == 'Kibnet/Unlimotion'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      pull-requests: read
+    concurrency:
+      group: cleanup-pr-cache-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      # Privileged base-branch workflow. Never check out or execute PR content.
+      - name: Remove only caches bound to the closed PR merge ref
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          import http.client
+          import json
+          import os
+          import re
+          from urllib.parse import urlencode
+
+          number = os.environ["PR_NUMBER"]
+          if not re.fullmatch(r"[1-9][0-9]*", number):
+              raise ValueError("Invalid pull request number")
+          ref = f"refs/pull/{number}/merge"
+          repo = "Kibnet/Unlimotion"
+
+          def api(method, path):
+              # Never follow redirects with the job token.
+              conn = http.client.HTTPSConnection("api.github.com", timeout=20)
+              try:
+                  conn.request(method, f"/repos/{repo}/{path}", headers={
+                      "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                      "User-Agent": "Unlimotion-PR-cache-cleanup",
+                      "Accept": "application/vnd.github+json",
+                  })
+                  response = conn.getresponse()
+                  if method == "GET" and response.status == 200:
+                      return json.load(response)
+                  if method == "DELETE" and response.status in (204, 404):
+                      return response.status
+                  raise RuntimeError(f"GitHub {method} failed (HTTP {response.status})")
+              finally:
+                  conn.close()
+
+          def closed():
+              pr = api("GET", f"pulls/{number}")
+              if (str(pr["number"]) != number or pr["base"]["ref"] != "main"
+                      or pr["base"]["repo"]["full_name"] != repo):
+                  raise RuntimeError("Unexpected PR identity or base")
+              if pr["state"] not in ("open", "closed"):
+                  raise RuntimeError("Unknown PR state")
+              return pr["state"] == "closed"
+
+          def snapshot():
+              caches = {}
+              page, total = 1, None
+              while True:
+                  query = urlencode({"ref": ref, "page": page, "per_page": 100, "sort": "created_at"})
+                  data = api("GET", "actions/caches?" + query)
+                  if total is None:
+                      total = data["total_count"]
+                  if type(total) is not int or total < 0 or data["total_count"] != total:
+                      raise RuntimeError("Unstable cache inventory")
+                  items = data["actions_caches"]
+                  if len(items) != min(100, total - len(caches)):
+                      raise RuntimeError("Incomplete cache page")
+                  for item in items:
+                      key, size = item["id"], item["size_in_bytes"]
+                      if (item["ref"] != ref or type(key) is not int or key <= 0 or key in caches
+                              or type(size) is not int or size < 0):
+                          raise RuntimeError("Unexpected cache record")
+                      caches[key] = size
+                  if len(caches) == total:
+                      return caches
+                  page += 1
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              print(f"### PR #{number} cache cleanup", file=summary)
+              if not closed():
+                  print("PR reopened. Nothing deleted.", file=summary)
+              else:
+                  # Collect every page before deleting: deletion shifts subsequent pages.
+                  before = snapshot()
+                  removed, missing = set(), set()
+                  reopened = False
+                  try:
+                      for key in before:
+                          if not closed():
+                              reopened = True
+                              print("PR reopened. Cleanup stopped.", file=summary)
+                              break
+                          status = api("DELETE", f"actions/caches/{key}")
+                          (removed if status == 204 else missing).add(key)
+                  finally:
+                      print(f"DELETE responses: {len(removed)} accepted, {len(missing)} not found.", file=summary)
+                      after = snapshot()
+                      deleted = removed - after.keys()
+                      remaining = before.keys() & after.keys()
+                      print(f"Confirmed removed: {len(deleted)} ({sum(before[k] for k in deleted)} bytes). "
+                            f"Already absent: {len(missing - after.keys())}. "
+                            f"Original IDs remaining: {len(remaining)}. "
+                            f"New IDs left untouched: {len(after.keys() - before.keys())}.", file=summary)
+                  if remaining and (not reopened or remaining & (removed | missing)):
+                      raise RuntimeError("Original cache IDs still present after cleanup")
