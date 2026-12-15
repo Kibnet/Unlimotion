@@ -17,7 +17,7 @@ public partial class MainWindowViewModel
 
     private void InitializeSettingsScreen()
     {
-        this.WhenAnyValue(vm => vm.IsTasksLoading)
+        this.WhenAnyValue(vm => vm.IsTasksLoading, vm => vm.IsShowingSavedView, (loading, saved) => loading || saved)
             .Subscribe(value => Settings.IsTaskDataLoading = value).AddToDispose(this);
         Settings.WhenAnyValue(settings => settings.IsTaskSpaceRecoveryRequired)
             .Subscribe(value => { if (value) CloseSettings(); }).AddToDispose(this);

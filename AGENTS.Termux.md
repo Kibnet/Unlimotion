@@ -31,11 +31,11 @@ The `AndroidBinUtilsDirectory` override forces Termux-compatible tools.
 ## Install
 Use the fresh APK from:
 ```
-/storage/emulated/0/unlimotion/src/Unlimotion.Android/bin/Debug/net10.0-android/com.Kibnet.Unlimotion-Signed.apk
+/storage/emulated/0/unlimotion/src/Unlimotion.Android/bin/Debug/net11.0-android/com.Kibnet.Unlimotion-Signed.apk
 ```
 Then install via:
 ```bash
-termux-open /storage/emulated/0/unlimotion/src/Unlimotion.Android/bin/Debug/net10.0-android/com.Kibnet.Unlimotion-Signed.apk
+termux-open /storage/emulated/0/unlimotion/src/Unlimotion.Android/bin/Debug/net11.0-android/com.Kibnet.Unlimotion-Signed.apk
 ```
 
 ## Wireless debugging (ADB)

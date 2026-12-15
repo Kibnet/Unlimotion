@@ -32,6 +32,41 @@ public class TaskItemRepeaterStartDateTests
     }
 
     [Test]
+    public async Task ConcurrentReadersSeeTheSamePerTaskTemplates()
+    {
+        using var storage = new UnifiedTaskStorage(new TaskTreeManager(new InMemoryStorage()));
+        using var task = new TaskItemViewModel(CreateModel(RepeaterType.Daily), storage, () => false);
+        using var other = new TaskItemViewModel(CreateModel(RepeaterType.Daily), storage, () => false);
+        var originalPeriod = task.Repeater!.Period;
+        var menu = typeof(TaskItemViewModel).GetField("_repeaters",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        _ = task.RepeaterListMarker;
+        await Assert.That(menu.GetValue(task)).IsNull();
+        await Assert.That(menu.GetValue(other)).IsNull();
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var selectionReader = Task.Run(async () =>
+        {
+            await start.Task;
+            return task.SelectedRepeaterTemplate;
+        });
+        var listReader = Task.Run(async () =>
+        {
+            await start.Task;
+            return task.Repeaters;
+        });
+
+        start.SetResult();
+        var selected = await selectionReader;
+        var templates = await listReader;
+        var otherSelected = other.SelectedRepeaterTemplate;
+        await Assert.That(templates.Single(item => item.Type == RepeaterType.Daily)).IsSameReferenceAs(selected);
+        await Assert.That(otherSelected).IsNotSameReferenceAs(selected);
+        selected.Period = originalPeriod + 1;
+        await Assert.That(otherSelected.Period).IsEqualTo(1);
+        await Assert.That(task.Repeater!.Period).IsEqualTo(originalPeriod);
+    }
+
+    [Test]
     public async Task WeeklyTemplateSelection_DistinguishesExactWorkDaysFromCustomPattern()
     {
         using var storage = new UnifiedTaskStorage(new TaskTreeManager(new InMemoryStorage()));

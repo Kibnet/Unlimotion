@@ -453,6 +453,36 @@ public class TaskStatusTransitionTests
     }
 
     [Test]
+    public async Task TaskItemViewModel_StatusOptions_ConcurrentFirstReadUsesOneCollectionPerTask()
+    {
+        using var taskStorage = new UnifiedTaskStorage(new TaskTreeManager(new InMemoryStorage()));
+        using var task = new TaskItemViewModel(
+            new TaskItem { Id = "first", Status = DomainTaskStatus.Prepared }, taskStorage, () => false);
+        using var other = new TaskItemViewModel(
+            new TaskItem { Id = "second", Status = DomainTaskStatus.Prepared }, taskStorage, () => false);
+
+        var releaseReaders = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstReader = Task.Run(async () =>
+        {
+            await releaseReaders.Task;
+            return task.StatusOptions;
+        });
+        var secondReader = Task.Run(async () =>
+        {
+            await releaseReaders.Task;
+            return task.StatusOptions;
+        });
+
+        releaseReaders.SetResult();
+        var menus = await Task.WhenAll(firstReader, secondReader).WaitAsync(TimeSpan.FromSeconds(10));
+        await Assert.That(menus[0]).IsSameReferenceAs(menus[1]);
+        await Assert.That(menus[0]).IsNotSameReferenceAs(other.StatusOptions);
+        await Assert.That(task.StatusOption).IsSameReferenceAs(
+            menus[0].Single(option => option.Status == DomainTaskStatus.Prepared));
+        await Assert.That(task.StatusOption).IsNotSameReferenceAs(other.StatusOption);
+    }
+
+    [Test]
     public async Task TaskItemViewModel_StatusOptions_DisablesCompletedWhenCriteriaUnsatisfied()
     {
         var storage = new InMemoryStorage();
@@ -573,8 +603,12 @@ public class TaskStatusTransitionTests
     }
 
     [Test]
-    public async Task TaskItemViewModel_InProgressElapsed_UsesTotalHoursAndRefreshesPeriodically()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task TaskItemViewModel_InProgressElapsed_UsesTotalHoursAndRefreshesPeriodically(bool compactObservers)
     {
+        var previousMode = TaskItemViewModel.ProbeCompactStartupObservers;
+        TaskItemViewModel.ProbeCompactStartupObservers = compactObservers;
         var previousInterval = TaskItemViewModel.InProgressElapsedRefreshInterval;
         var previousScheduler = TaskItemViewModel.InProgressElapsedRefreshScheduler;
         TaskItemViewModel.InProgressElapsedRefreshInterval = TimeSpan.FromMilliseconds(10);
@@ -638,6 +672,7 @@ public class TaskStatusTransitionTests
         }
         finally
         {
+            TaskItemViewModel.ProbeCompactStartupObservers = previousMode;
             TaskItemViewModel.InProgressElapsedRefreshInterval = previousInterval;
             TaskItemViewModel.InProgressElapsedRefreshScheduler = previousScheduler;
             await session.DisposeIgnoringHeadlessTeardownNullReferenceAsync();

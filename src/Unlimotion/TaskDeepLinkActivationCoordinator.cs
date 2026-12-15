@@ -10,6 +10,7 @@ internal sealed class TaskDeepLinkActivationCoordinator(
     private readonly Queue<TaskDeepLink> pending = new();
     private ITaskDeepLinkActivationSource? source;
     private bool disposed;
+    internal bool HasPending => pending.Count > 0;
 
     public void Attach(ITaskDeepLinkActivationSource activationSource)
     {

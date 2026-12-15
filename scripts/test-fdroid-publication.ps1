@@ -91,7 +91,7 @@ foreach ($relativePath in $requiredPaths) {
 }
 
 $globalJson = Get-Content -Raw (Join-Path $rootDir 'global.json') | ConvertFrom-Json
-Assert-True ($globalJson.sdk.version -eq '10.0.100') 'global.json must pin .NET SDK 10.0.100.'
+Assert-True ($globalJson.sdk.version -eq '11.0.100') 'global.json must pin .NET SDK 11.0.100 for current sources.'
 Assert-True ($globalJson.sdk.rollForward -eq 'latestPatch') 'global.json must restrict SDK roll-forward to latestPatch.'
 Assert-True ($globalJson.sdk.allowPrerelease -eq $false) 'global.json must reject prerelease SDKs.'
 

@@ -45,6 +45,12 @@ namespace Unlimotion.Android;
     DataHost = TaskDeepLink.TaskHost)]
 public class MainActivity : AvaloniaMainActivity
 {
+    protected override void OnPause()
+    {
+        App.SaveAndroidView();
+        base.OnPause();
+    }
+
     private const string DefaultConfigName = "Settings.json";
     private const string TasksFolderName = "Tasks";
     private const int OpenTaskFolderRequestCode = 4201;
@@ -210,6 +216,8 @@ public class MainActivity : AvaloniaMainActivity
                 new UnlimotionClientOptions
                 {
                     DefaultTaskStoragePath = tasksPath,
+                    StartupCheckpointDirectory = context.CacheDir is { } cacheDirectory
+                        ? Path.Combine(cacheDirectory.AbsolutePath, "TaskCheckpoints") : null,
                     GetAbsolutePath = path => Path.Combine(dataDir, path),
                     PrepareFileStoragePathAsync = context is MainActivity activity
                         ? activity.EnsureFileStoragePathAccessAsync

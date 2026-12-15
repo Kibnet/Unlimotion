@@ -16,15 +16,34 @@ public class TaskStorageFactory : ITaskStorageFactory
         IMapper mapper,
         INotificationManagerWrapper? notificationManager = null,
         Func<string?>? defaultStoragePathProvider = null,
-        ITaskSpaceOperationRunner? taskSpaceOperationRunner = null)
+        ITaskSpaceOperationRunner? taskSpaceOperationRunner = null,
+        Func<string?>? startupCheckpointDirectoryProvider = null)
+        : this(configuration, notificationManager, defaultStoragePathProvider,
+            taskSpaceOperationRunner, startupCheckpointDirectoryProvider)
+    {
+        _ = mapper;
+    }
+
+    internal static TaskStorageFactory CreateForClient(
+        IConfiguration configuration,
+        INotificationManagerWrapper? notificationManager,
+        Func<string?>? defaultStoragePathProvider,
+        ITaskSpaceOperationRunner? taskSpaceOperationRunner,
+        Func<string?>? startupCheckpointDirectoryProvider) =>
+        new(configuration, notificationManager, defaultStoragePathProvider,
+            taskSpaceOperationRunner, startupCheckpointDirectoryProvider);
+
+    private TaskStorageFactory(
+        IConfiguration configuration,
+        INotificationManagerWrapper? notificationManager,
+        Func<string?>? defaultStoragePathProvider,
+        ITaskSpaceOperationRunner? taskSpaceOperationRunner,
+        Func<string?>? startupCheckpointDirectoryProvider)
     {
         _configuration = configuration;
         _defaultStoragePathProvider = defaultStoragePathProvider ?? (() => string.Empty);
-        _storageBuilder = new TaskStorageBuilder(
-            configuration,
-            mapper,
-            notificationManager,
-            _defaultStoragePathProvider);
+        _storageBuilder = TaskStorageBuilder.CreateForClient(
+            configuration, notificationManager, startupCheckpointDirectoryProvider);
         SourceManager = new TaskSourceManager(
             configuration,
             _storageBuilder,

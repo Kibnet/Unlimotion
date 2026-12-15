@@ -460,10 +460,15 @@ public class MainControlTaskStatusIconUiTests
                 await Assert.That(allTasksTree).IsNotNull();
 
                 var statusPicker = WaitForTaskStatusPicker(allTasksTree!);
-                var task = statusPicker.Task ?? statusPicker.DataContext as TaskItemViewModel;
+                var task = statusPicker.Task ?? (TaskItemViewModel)statusPicker.DataContext!;
+                var statusOptionsField = typeof(TaskItemViewModel).GetField("_statusOptions",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!;
+                await Assert.That(ToolTip.GetTip(statusPicker)).IsEqualTo(task.StatusTitle);
+                await Assert.That(statusOptionsField.GetValue(task)).IsNull();
                 var flyout = await OpenStatusFlyoutAsync(window, statusPicker);
 
                 await Assert.That(flyout).IsNotNull();
+                await Assert.That(statusOptionsField.GetValue(task)).IsSameReferenceAs(task.StatusOptions);
                 var menuItems = flyout.Items.OfType<MenuItem>().ToList();
                 var automationIds = menuItems
                     .Select(AutomationProperties.GetAutomationId)

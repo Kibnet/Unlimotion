@@ -15,6 +15,49 @@ namespace Unlimotion.Test;
 public class StartupProjectionAndRelationsTests : BaseModelTests
 {
     [Test]
+    public async Task LazyStartup_RanksVisibleRootsLikeEveryTreeSort()
+    {
+        var statuses = Enum.GetValues<Unlimotion.Domain.TaskStatus>();
+        var tasks = Enumerable.Range(0, 110).Select(index =>
+        {
+            var date = DateTimeOffset.UnixEpoch.AddDays(index);
+            var status = statuses[index % statuses.Length];
+            return new TaskItem
+            {
+                Id = $"rank-{index}", Title = (index % 2 == 0 ? "🔍 " : "") + $"Title {109 - index:000}",
+                CreatedDateTime = date, UpdatedDateTime = index % 4 == 0 ? null : date,
+                UnlockedDateTime = index % 3 == 0 ? null : date,
+                PlannedBeginDateTime = index % 5 == 0 ? null : date,
+                PlannedEndDateTime = index % 5 == 0 ? null : date.AddHours(index),
+                PlannedDuration = index % 5 == 0 ? null : TimeSpan.FromHours(index),
+                Importance = index % 4, Status = status, IsCanBeCompleted = index % 3 == 0,
+                StatusHistory = [new() { Status = status, ChangedAt = date }]
+            };
+        }).ToArray();
+        var graph = new TaskGraphReadResult(tasks, new System.Collections.Generic.Dictionary<string, string>(), [], []);
+        var wrappers = tasks.Select(task => new TaskWrapperViewModel(null,
+            new TaskItemViewModel(task, taskRepository, () => false), new TaskWrapperActions())).ToArray();
+        try
+        {
+            foreach (var sort in SortDefinition.GetDefinitions())
+            {
+                var page = new StartupTaskPage(sort.Id, statuses).Select(graph);
+                var expected = wrappers.OrderBy(row => row, sort.Comparer).Take(StartupTaskPage.Size);
+                await Assert.That(page.Select(t => t.Id).SequenceEqual(expected.Select(row => row.Id)))
+                    .IsTrue().Because($"the first page must match {sort.Id}");
+            }
+        }
+        finally
+        {
+            foreach (var wrapper in wrappers)
+            {
+                wrapper.Dispose();
+                wrapper.TaskItem.Dispose();
+            }
+        }
+    }
+
+    [Test]
     public async Task DeferredCardCommands_ConcurrentFirstAccessPublishesOneInstance()
     {
         using var task = new TaskItemViewModel(new TaskItem { Id = "commands", Title = "Task" }, taskRepository, () => false);

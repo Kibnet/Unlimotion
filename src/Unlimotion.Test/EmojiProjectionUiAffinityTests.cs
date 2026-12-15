@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using Avalonia.Headless;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using DynamicData;
 using DynamicData.Binding;
 using TUnit.Assertions.Exceptions;
 using Unlimotion.ViewModel;
@@ -24,6 +25,77 @@ namespace Unlimotion.Test;
 [ParallelLimiter<SharedUiStateParallelLimit>]
 public class EmojiProjectionUiAffinityTests
 {
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RootProjection_RefreshesReentrantAndLaterParentChanges_WithoutInitialReplay(bool compact)
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            await using var fixture = MainControlFilterToolbarResponsiveUiTests.CreateControlledEmojiFixture();
+            var vm = fixture.MainWindowViewModelTest;
+            vm.CompactStartupRootProjection = compact;
+            await vm.Connect();
+            await Task.WhenAll(vm.taskRepository!.Tasks.Items.Select(item => item.SealPendingSaves()));
+            vm.AllTasksMode = true;
+            var storage = vm.taskRepository!;
+            var task = new TaskItemViewModel(new Domain.TaskItem { Id = "root-refresh-test" }, storage, () => false);
+            var parentId = MainWindowViewModelFixture.RootTask2Id;
+            using var cache = new SourceCache<TaskItemViewModel, string>(item => item.Id);
+            var refreshCount = 0;
+            using var subscription = MainWindowViewModel.ObserveRootTaskChanges(cache.Connect(), compact)
+                .Subscribe(changes =>
+                {
+                    refreshCount += changes.Refreshes;
+                    if (changes.Adds > 0) task.Parents.Add(parentId);
+                    foreach (var update in changes.Where(change => change.Reason == ChangeReason.Update))
+                        update.Current.UnlockedDateTime = DateTimeOffset.UnixEpoch;
+                });
+            cache.AddOrUpdate(task);
+            await Assert.That(refreshCount).IsEqualTo(1);
+            task.Parents.Remove(parentId);
+            await Assert.That(refreshCount).IsEqualTo(2);
+            var replacement = new TaskItemViewModel(new Domain.TaskItem { Id = task.Id }, storage, () => false);
+            await task.SealPendingSaves();
+            await replacement.SealPendingSaves();
+            cache.AddOrUpdate(replacement);
+            await Assert.That(refreshCount).IsEqualTo(3);
+            task.Parents.Add(parentId);
+            await Assert.That(refreshCount).IsEqualTo(3);
+
+            var view = new MainControl { DataContext = vm };
+            var window = new Window { Content = view, Width = 900, Height = 600 };
+            try
+            {
+                window.Show();
+                var tree = view.FindControl<TreeView>("AllTasksTree")!;
+                storage.Tasks.AddOrUpdate(replacement);
+                Dispatcher.UIThread.RunJobs();
+                var root = tree.Items.OfType<TaskWrapperViewModel>().Single(item => item.Id == replacement.Id);
+                tree.SelectedItem = root;
+                vm.CurrentAllTasksItem = root;
+                await Assert.That(vm.CurrentTaskItem?.Id).IsEqualTo(replacement.Id);
+                replacement.Parents.Add(parentId);
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(tree.Items.OfType<TaskWrapperViewModel>().Any(item => item.Id == replacement.Id)).IsFalse();
+                replacement.Parents.Remove(parentId);
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(tree.Items.OfType<TaskWrapperViewModel>().Any(item => item.Id == replacement.Id)).IsTrue();
+                replacement.Status = Domain.TaskStatus.Archived;
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(tree.Items.OfType<TaskWrapperViewModel>().Any(item => item.Id == replacement.Id)).IsFalse();
+            }
+            finally
+            {
+                window.Close();
+                storage.Tasks.RemoveKey(replacement.Id);
+                task.Dispose();
+                replacement.Dispose();
+            }
+        }, CancellationToken.None);
+    }
+
     [Test]
     public async Task RootProjection_ClearSearchLateWorkerBatch_RestoresCanonicalNestedSelection()
     {
@@ -104,33 +176,49 @@ public class EmojiProjectionUiAffinityTests
     }
 
     [Test]
-    public async Task RootProjection_SealedEditorLateDiskRefresh_ChangesTitleAndEmojiOnSameTask()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RootProjection_SealedEditorLateDiskRefresh_ChangesTitleAndEmojiOnSameTask(bool candidate)
     {
         await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
         await session.DispatchAsync(async () =>
         {
-            await using var fixture = new MainWindowViewModelFixture();
-            var vm = fixture.MainWindowViewModelTest;
-            await vm.Connect();
-            await Task.WhenAll(vm.taskRepository!.Tasks.Items.Select(item => item.SealPendingSaves()));
-            var original = TestHelpers.GetTask(vm, MainWindowViewModelFixture.RootTask3Id);
-            var diskTitle = original.Title;
-            original.Title = "🧰 Beta tools target";
-            await Assert.That(vm.EmojiExcludeFilters.Any(filter => filter.Emoji == "🧰")).IsTrue();
-            var storage = (FileStorage)vm.taskRepository.TaskTreeManager.Storage;
-            storage.Watcher!.ForceUpdateFile(original.Id, global::Unlimotion.TaskTree.UpdateType.Saved);
-            await Assert.That(await TestHelpers.WaitUntilAsync(() => original.Title == diskTitle,
-                TimeSpan.FromSeconds(5))).IsTrue();
-            var current = TestHelpers.GetTask(vm, original.Id);
-            TestExecutionTrace.Write("emoji-data", "late-disk-refresh", "observed", details: new
+            var previous0 = TaskItemViewModel.ProbeMemoizeTitleEmoji;
+            TaskItemViewModel.ProbeMemoizeTitleEmoji = candidate;
+            var previous1 = MainWindowViewModel.ProbeDirectEmojiKeyObserver;
+            MainWindowViewModel.ProbeDirectEmojiKeyObserver = candidate;
+            try
             {
-                current.Id, current.Title, current.Emoji,
-                sameIdentity = ReferenceEquals(current, original), diskTitle,
-                keys = vm.EmojiExcludeFilters.Select(filter => filter.Emoji).ToArray()
-            });
-            await Assert.That(ReferenceEquals(current, original)).IsTrue();
-            await Assert.That(current.Emoji).IsEqualTo(string.Empty);
-            await Assert.That(vm.EmojiExcludeFilters.Any(filter => filter.Emoji == "🧰")).IsFalse();
+                await using var fixture = new MainWindowViewModelFixture();
+                var vm = fixture.MainWindowViewModelTest;
+                await vm.Connect();
+                await Task.WhenAll(vm.taskRepository!.Tasks.Items.Select(item => item.SealPendingSaves()));
+                var original = TestHelpers.GetTask(vm, MainWindowViewModelFixture.RootTask3Id);
+                var diskTitle = original.Title;
+                original.Title = "🧰 Beta tools target";
+                await Assert.That(vm.EmojiExcludeFilters.Any(filter => filter.Emoji == "🧰")).IsTrue();
+                await Assert.That(vm.EmojiFilters.Any(filter => filter.Emoji == "🧰")).IsTrue();
+                var storage = (FileStorage)vm.taskRepository.TaskTreeManager.Storage;
+                storage.Watcher!.ForceUpdateFile(original.Id, global::Unlimotion.TaskTree.UpdateType.Saved);
+                await Assert.That(await TestHelpers.WaitUntilAsync(() => original.Title == diskTitle,
+                    TimeSpan.FromSeconds(5))).IsTrue();
+                var current = TestHelpers.GetTask(vm, original.Id);
+                TestExecutionTrace.Write("emoji-data", "late-disk-refresh", "observed", details: new
+                {
+                    current.Id, current.Title, current.Emoji,
+                    sameIdentity = ReferenceEquals(current, original), diskTitle,
+                    keys = vm.EmojiExcludeFilters.Select(filter => filter.Emoji).ToArray()
+                });
+                await Assert.That(ReferenceEquals(current, original)).IsTrue();
+                await Assert.That(current.Emoji).IsEqualTo(string.Empty);
+                await Assert.That(vm.EmojiExcludeFilters.Any(filter => filter.Emoji == "🧰")).IsFalse();
+                await Assert.That(vm.EmojiFilters.Any(filter => filter.Emoji == "🧰")).IsFalse();
+            }
+            finally
+            {
+                TaskItemViewModel.ProbeMemoizeTitleEmoji = previous0;
+                MainWindowViewModel.ProbeDirectEmojiKeyObserver = previous1;
+            }
         }, CancellationToken.None);
     }
 

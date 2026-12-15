@@ -233,6 +233,9 @@ public class MainControlTabsOverflowUiTests
                 var (view, createdWindow) = await CreateArrangedMainControlAsync(fixture, 420, 760);
                 window = createdWindow;
 
+                var host = (Grid)FindMainTabItem(view, "RoadmapTabItem").Content!;
+                await Assert.That(host.Children.Count).IsEqualTo(0);
+
                 await SelectOverflowItemAsync(window, view, "RoadmapTabItem");
                 RunLayoutJobs();
 
@@ -242,6 +245,13 @@ public class MainControlTabsOverflowUiTests
                 await Assert.That(selectedTab.IsSelected).IsTrue();
                 await Assert.That(IsVisibleAndArranged(selectedTab)).IsTrue();
                 await Assert.That(IsVisibleAndArranged(roadmapRoot)).IsTrue();
+
+                SelectTab(view, "AllTasksTabItem");
+                SelectTab(view, "RoadmapTabItem");
+                var reopened = FindControlByAutomationId<GraphControl>(view, "RoadmapRoot");
+                await Assert.That(ReferenceEquals(roadmapRoot, reopened)).IsTrue();
+                await Assert.That(host.Children.Count).IsEqualTo(1);
+                await Assert.That(IsVisibleAndArranged(reopened)).IsTrue();
             }
             finally
             {
