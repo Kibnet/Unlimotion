@@ -283,6 +283,7 @@ jobs:
       with:
         name: unlimotion-android-apk
         path: artifacts/android/*.apk
+        retention-days: ${{ github.event_name != 'release' && github.ref_type != 'tag' && 7 || 0 }}
         if-no-files-found: error
 
     - name: Upload APK To Release
