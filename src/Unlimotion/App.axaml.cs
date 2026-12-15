@@ -10,7 +10,6 @@ using System.Reactive;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
-using AutoMapper;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -40,7 +39,7 @@ using Live.Avalonia;
 
 namespace Unlimotion;
 
-public class App : Application
+public partial class App : Application
 {
     private const string AutomationCurrentTaskIdEnvironmentVariable = "UNLIMOTION_AUTOMATION_CURRENT_TASK_ID";
     private const string AutomationOpenDetailsEnvironmentVariable = "UNLIMOTION_AUTOMATION_OPEN_DETAILS";
@@ -70,7 +69,6 @@ public class App : Application
     private bool _taskDeepLinkStartupCompleted;
 
     private IConfiguration? _configuration;
-    private IMapper? _mapper;
     private IDialogs? _dialogs;
     private AppToastNotificationManager? _toastNotificationManager;
     private INotificationManagerWrapper? _notificationManager;
@@ -107,6 +105,8 @@ public class App : Application
     private bool _settingsRecoveryWarningShown;
     private Exception? _lastReportedTaskSpaceSettingsPersistenceError;
     
+    private bool useCachedAndroidStartup;
+
     public override void Initialize()
     {
         RxSchedulers.MainThreadScheduler = AvaloniaScheduler.Instance;
@@ -274,11 +274,11 @@ public class App : Application
 
         if (Dispatcher.UIThread.CheckAccess())
         {
-            return viewModel.TryHandleTaskCardBackGesture();
+            return (Current as App)?.startupList?.TryBack() ?? viewModel.TryHandleTaskCardBackGesture();
         }
 
         return Dispatcher.UIThread
-            .InvokeAsync(() => viewModel.TryHandleTaskCardBackGesture())
+            .InvokeAsync(() => (Current as App)?.startupList?.TryBack() ?? viewModel.TryHandleTaskCardBackGesture())
             .GetAwaiter()
             .GetResult();
     }
@@ -1839,8 +1839,17 @@ public class App : Application
         else if (ApplicationLifetime is ISingleViewApplicationLifetime singleViewPlatform)
         {
             var vm = GetMainWindowViewModel();
-            singleViewPlatform.MainView = CreateSingleViewMainView(vm);
-            _ = InitializeStartupViewModelAsync(vm);
+            if (OperatingSystem.IsAndroid() && _startupTaskSpaceCatalogError == null &&
+                _storageFactory?.SourceManager.ActiveStorage is UnifiedTaskStorage startupStorage &&
+                startupStorage.TaskTreeManager.Storage is FileStorage { Watcher: IRawDatabaseWatcher })
+            {
+                StartAndroidSingleView(singleViewPlatform, vm, startupStorage);
+            }
+            else
+            {
+                singleViewPlatform.MainView = CreateSingleViewMainView(vm);
+                _ = InitializeStartupViewModelAsync(vm);
+            }
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -1854,7 +1863,24 @@ public class App : Application
         };
     }
 
-    internal async Task InitializeStartupViewModelAsync(MainWindowViewModel vm)
+    private void StartAndroidSingleView(
+        ISingleViewApplicationLifetime lifetime, MainWindowViewModel vm, UnifiedTaskStorage startupStorage)
+    {
+        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(startupStorage.LifetimeToken);
+        _ = ObserveAndroidStartupAsync(ShowAndroidViewAsync(lifetime, vm, startupStorage, cancellation), cancellation);
+    }
+
+    private static async Task ObserveAndroidStartupAsync(Task startup, CancellationTokenSource cancellation)
+    {
+        using (cancellation)
+        {
+            try { await startup; }
+            catch (Exception error) { Debug.WriteLine(error); }
+        }
+    }
+
+    internal async Task InitializeStartupViewModelAsync(
+        MainWindowViewModel vm, UnifiedTaskStorage? startupStorage = null, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -1866,7 +1892,29 @@ public class App : Application
             }
             else if (!vm.IsInitialized || vm.taskRepository == null)
             {
-                await vm.Connect();
+                if (startupStorage != null)
+                {
+                    vm.UseProvisionalStartupProjection = useCachedAndroidStartup;
+                    vm.CompactStartupRootProjection = useCachedAndroidStartup;
+                    await vm.ConnectWithEarlyStorageInitialization(startupStorage,
+                        useCachedAndroidStartup
+                            ? (publish, token) => startupStorage.InitFromProvisionalCheckpoint(publish, async () =>
+                            {
+                                await vm.PublishProvisionalStartupProjection!();
+                                await Dispatcher.Yield(DispatcherPriority.Background);
+                                // Allow Android to submit the frame before starting both workers.
+                                await Task.Delay(1, token);
+                                Console.WriteLine($"Unlimotion268 provisional-list ticks={Stopwatch.GetTimestamp()}");
+                            }, token, overlapVerification: true, firstPage: vm.CaptureStartupPage())
+                            : startupStorage.InitBeforePublication,
+                        cancellationToken);
+                    if (useCachedAndroidStartup)
+                        Console.WriteLine($"Unlimotion268 authoritative-ready ticks={Stopwatch.GetTimestamp()}");
+                }
+                else
+                {
+                    await vm.Connect();
+                }
             }
 
             ApplyAutomationStartupState(vm);
@@ -1875,6 +1923,10 @@ public class App : Application
                 EnterConflictResolutionMode(vm.Settings);
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
         catch (Exception ex)
         {
             vm.Settings.SetStorageConnectionState(SettingsConnectionState.Error);
@@ -1882,6 +1934,7 @@ public class App : Application
             vm.ManagerWrapper?.ErrorToast(L10n.Format("ConnectStorageFailed", ex.Message, hint));
         }
 
+        _startupHadLink = _taskDeepLinkCoordinator?.HasPending == true;
         _taskDeepLinkStartupCompleted = true;
         if (vm.IsInitialized) _taskDeepLinkCoordinator?.ProcessPending();
         ShowSettingsRecoveryWarning();
@@ -2589,7 +2642,6 @@ public class App : Application
             _applicationUpdateService = _pendingUpdateService;
             Log($"[App.Init] Starting with configPath: {configPath}");
             _configPath = configPath;
-
             LocalizationService.Current = new LocalizationService(new DefaultLocalizationSystemCultureProvider());
             if (!TryLoadSettingsConfiguration(configPath))
             {
@@ -2602,10 +2654,6 @@ public class App : Application
                 .GetSection(AppearanceSettings.LanguageKey)
                 .Get<string>());
             Log("[App.Init] Localization initialized");
-
-            // Create mapper
-            _mapper = AppModelMapping.ConfigureMapping();
-            Log("[App.Init] Mapper created");
 
             // Create dialogs
             _dialogs = new Dialogs();
@@ -2634,12 +2682,12 @@ public class App : Application
                 ? ResolveDefaultTaskStoragePath()
                 : taskStorageSettings.Path;
             Log($"[App.Init] Creating storage factory with DefaultStoragePath={ResolveDefaultTaskStoragePath()}");
-            _storageFactory = new TaskStorageFactory(
+            _storageFactory = TaskStorageFactory.CreateForClient(
                 _configuration,
-                _mapper,
                 _notificationManager,
                 ResolveDefaultTaskStoragePath,
-                _taskSpaceOperationRunner);
+                _taskSpaceOperationRunner,
+                () => _clientOptions.StartupCheckpointDirectory);
             _taskMoveService = new TaskMoveService(_storageFactory);
             _activeTaskSpaceConfiguration = new ActiveTaskSpaceConfiguration(
                 _configuration,
@@ -2694,7 +2742,14 @@ public class App : Application
 
             // Create initial storage
             Log($"[App.Init] Creating initial storage, isServerMode={isServerMode}");
-            _storageFactory.CreateConfiguredStorage();
+            var activeStorage = _storageFactory.CreateConfiguredStorage();
+            useCachedAndroidStartup = OperatingSystem.IsAndroid() &&
+                activeStorage.TaskTreeManager.Storage is FileStorage { Watcher: IRawDatabaseWatcher };
+            TaskItemViewModel.ProbeCompactStartupObservers = useCachedAndroidStartup;
+            TaskItemViewModel.ProbeLazyPersistenceCommands = useCachedAndroidStartup;
+            TaskItemViewModel.ProbeMemoizeTitleEmoji = useCachedAndroidStartup;
+            MainWindowViewModel.ProbeDirectEmojiKeyObserver = useCachedAndroidStartup;
+            Console.WriteLine($"Unlimotion282 cache-first={useCachedAndroidStartup}");
             Log("[App.Init] Initial storage created");
 
             // Initialize git settings

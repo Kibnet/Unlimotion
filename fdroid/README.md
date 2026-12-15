@@ -20,7 +20,7 @@ pwsh -NoProfile -File scripts/test-fdroid-publication.ps1
 pwsh -NoProfile -File scripts/test-android-build-scripts.ps1
 ```
 
-F-Droid Android build с source-built заменами project-local Nodify/native packages выполняется в Bash с установленными Android SDK/NDK и .NET Android workload. Остальные managed зависимости по-прежнему восстанавливаются через NuGet; допустимость этой модели должен подтвердить F-Droid BuildServer/reviewer:
+Для текущей ветки локальная сборка F-Droid использует SDK из `global.json`, Android workload и Android SDK Platform 37.0. Для архивного APK 1.28.0 нужен закреплённый ниже commit и его SDK. Сборка использует собственные пакеты Nodify и native Git. Остальные зависимости восстанавливаются через NuGet.
 
 ```bash
 VERSION_NAME=1.28.0 VERSION_CODE=1028000 \

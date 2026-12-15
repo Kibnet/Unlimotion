@@ -15,7 +15,6 @@ namespace Unlimotion.Views
         public MainScreen()
         {
             InitializeComponent();
-            SettingsHotkeyHelpPanel.CloseRequested += (_, _) => HideSettingsHotkeyHelp();
             AddHandler(KeyDownEvent, OnSettingsKeyDown, RoutingStrategies.Tunnel);
             DataContextChanged += (_, _) => ObserveViewModel();
             AttachedToVisualTree += (_, _) => ObserveViewModel();
@@ -29,6 +28,13 @@ namespace Unlimotion.Views
             if (_observedViewModel != null) _observedViewModel.PropertyChanged += ViewModelPropertyChanged;
             _observedSettings = (DataContext as MainWindowViewModel)?.Settings as INotifyPropertyChanged;
             if (_observedSettings != null) _observedSettings.PropertyChanged += SettingsPropertyChanged;
+            EnsureSettingsContent();
+        }
+
+        private void EnsureSettingsContent()
+        {
+            if (DataContext is MainWindowViewModel { IsSettingsOpen: true } && SettingsHost.Children.Count == 0)
+                SettingsHost.Children.Add(new SettingsControl());
         }
 
         private void StopObservingViewModel()
@@ -62,6 +68,7 @@ namespace Unlimotion.Views
                 return;
             }
             if (e.PropertyName != nameof(MainWindowViewModel.IsSettingsOpen)) return;
+            EnsureSettingsContent();
             if (!vm.IsSettingsOpen) SettingsHotkeyHelpOverlayHost.IsVisible = false;
             Dispatcher.UIThread.Post(() =>
             {
@@ -97,6 +104,7 @@ namespace Unlimotion.Views
         {
             if (DataContext is not MainWindowViewModel vm || !vm.IsSettingsOpen || vm.IsSettingsDialogOpen ||
                 vm.IsSettingsPickerOpen || vm.Settings.IsTaskSpaceRecoveryRequired) return;
+            SettingsHelpFrame.Child ??= new HotkeyHelpPanel(HideSettingsHotkeyHelp);
             SettingsHotkeyHelpOverlayHost.IsVisible = true;
             SettingsHotkeyHelpOverlayHost.Focus();
         }

@@ -939,6 +939,11 @@ namespace Unlimotion.Test
 
             _ = await TestHelpers.CreateAndReturnNewTaskItem(mainWindowVM.CreateBlockedSibling, taskRepository);
 
+            // The guarded ICommand can publish the task before the editor requests focus.
+            await Assert.That(await TestHelpers.WaitUntilAsync(
+                    () => mainWindowVM.TitleFocusRequestVersion == focusVersionBefore + 1,
+                    TimeSpan.FromSeconds(1)))
+                .IsTrue();
             await Assert.That(mainWindowVM.TitleFocusRequestVersion).IsEqualTo(focusVersionBefore + 1);
             await Assert.That(mainWindowVM.DetailsAreOpen).IsTrue();
         }

@@ -29,9 +29,12 @@ public class FileStorage : global::Unlimotion.Storage.FileTaskStorage, IDisposab
     private readonly SemaphoreSlim _watcherUpdateGate = new(1, 1);
     private long _nextPendingGeneration;
     private bool _disposed;
+    private StartupCheckpointWriter? _checkpointWriter;
 
-    public FileStorage(string path, bool watcher = false, INotificationManagerWrapper? notificationManager = null)
-        : base(new global::Unlimotion.Storage.FileTaskStorageOptions { Path = PreparePath(path) })
+    public FileStorage(string path, bool watcher = false, INotificationManagerWrapper? notificationManager = null,
+        string? startupCheckpointDirectory = null)
+        : base(new global::Unlimotion.Storage.FileTaskStorageOptions { Path = PreparePath(path),
+            StartupCheckpointDirectory = watcher ? startupCheckpointDirectory : null })
     {
         if (!watcher)
         {
@@ -40,16 +43,35 @@ public class FileStorage : global::Unlimotion.Storage.FileTaskStorage, IDisposab
 
         _dbWatcher = new FileDbWatcher(Path, notificationManager);
         SubscribeToWatcher(_dbWatcher);
+        ConfigureStartupCheckpointWriter();
     }
 
-    protected FileStorage(string path, IDatabaseWatcher watcher)
-        : base(new global::Unlimotion.Storage.FileTaskStorageOptions { Path = PreparePath(path) })
+    protected FileStorage(string path, IDatabaseWatcher watcher, string? startupCheckpointDirectory = null)
+        : base(new global::Unlimotion.Storage.FileTaskStorageOptions { Path = PreparePath(path),
+            StartupCheckpointDirectory = startupCheckpointDirectory })
     {
         _dbWatcher = watcher ?? throw new ArgumentNullException(nameof(watcher));
         SubscribeToWatcher(_dbWatcher);
+        ConfigureStartupCheckpointWriter();
     }
 
     public IDatabaseWatcher? Watcher => _dbWatcher;
+
+    private void ConfigureStartupCheckpointWriter()
+    {
+        if (!StartupCheckpointEnabled || _dbWatcher is not IRawDatabaseWatcher) return;
+        _checkpointWriter = new StartupCheckpointWriter(token => WriteStartupCheckpointAsync(token));
+        StorageBytesMayHaveChanged += OnCheckpointSourceChanged;
+    }
+
+    private void OnCheckpointSourceChanged(object? sender, EventArgs args) => _checkpointWriter?.Request();
+
+    internal void CompleteStartupCheckpointInitialization() =>
+        _checkpointWriter?.MarkReady(needsRefresh: !StartupCheckpointWasRestored);
+
+    internal void BeginStartupCheckpointInitialization() => _checkpointWriter?.Pause();
+
+    internal Task WaitForStartupCheckpointIdleAsync() => _checkpointWriter?.WhenIdleAsync() ?? Task.CompletedTask;
 
     protected override Task PrepareTaskReloadAsync() => RefreshPendingFileChangesWithinWriteLockAsync();
 
@@ -248,7 +270,11 @@ public class FileStorage : global::Unlimotion.Storage.FileTaskStorage, IDisposab
     {
         if (watcher is IRawDatabaseWatcher rawWatcher)
         {
-            rawWatcher.OnInvalidated += (_, _) => InvalidateLiveGraph();
+            rawWatcher.OnInvalidated += (_, _) =>
+            {
+                InvalidateLiveGraph();
+                _checkpointWriter?.Request();
+            };
             rawWatcher.OnRawUpdated += (_, args) =>
             {
                 if (IsTaskFile(args.Id))
@@ -391,6 +417,7 @@ public class FileStorage : global::Unlimotion.Storage.FileTaskStorage, IDisposab
                 new PendingWatcherUpdate(change.Generation, taskId),
                 (_, existing) => new PendingWatcherUpdate(change.Generation, existing.TaskId));
         });
+        _checkpointWriter?.Request();
     }
 
     private bool IsConfirmedOwnWrite(string fileName, UpdateType type)
@@ -472,6 +499,9 @@ public class FileStorage : global::Unlimotion.Storage.FileTaskStorage, IDisposab
         }
 
         _disposed = true;
+        StopStartupCheckpointWrites();
+        StorageBytesMayHaveChanged -= OnCheckpointSourceChanged;
+        _checkpointWriter?.Dispose();
         (_dbWatcher as IDisposable)?.Dispose();
         _pendingFileChanges.Clear();
         _pendingWatcherUpdates.Clear();

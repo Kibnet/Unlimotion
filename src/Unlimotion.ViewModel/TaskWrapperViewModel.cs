@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Reactive.Linq;
+using System.Threading;
 using System.Windows.Input;
 using DynamicData;
 using DynamicData.Binding;
@@ -21,6 +22,7 @@ public class TaskWrapperActions
     public Action<TaskItemViewModel, bool>? SetExpansionState;
     public List<IObservable<Func<TaskItemViewModel, bool>>> Filter = new() { Filters.Default };
     public IObservable<IComparer<TaskWrapperViewModel>> SortComparer = Comparers.Default;
+    internal bool DeferRemoveCommand { get; init; }
 }
 
 public static class BredScrumbsAlgorithms
@@ -77,6 +79,8 @@ public class TaskWrapperViewModel : DisposableList
     private ReadOnlyObservableCollection<TaskWrapperViewModel>? _subTasks;
     private readonly TaskWrapperActions _actions;
     private bool _isExpanded;
+    private ICommand? _removeCommand;
+    private object? _removeCommandLock;
 
     public static bool DefaultIsExpanded { get; set; }
 
@@ -86,14 +90,17 @@ public class TaskWrapperViewModel : DisposableList
         Parent = parent;
         _actions = actions;
         _isExpanded = _actions.GetExpansionState.Invoke(TaskItem) ?? DefaultIsExpanded;
-        RemoveCommand = ReactiveCommand.CreateFromTask(async () =>
-        {
-            if (_actions.RemoveAction != null) 
-                _actions.RemoveAction?.Invoke(this);
-        });
+        if (!actions.DeferRemoveCommand)
+            _removeCommand = CreateRemoveCommand();
     }
 
-    public ICommand RemoveCommand { get; }
+    private ICommand CreateRemoveCommand() => ReactiveCommand.CreateFromTask(async () =>
+    {
+        _actions.RemoveAction?.Invoke(this);
+    });
+
+    public ICommand RemoveCommand => Volatile.Read(ref _removeCommand) ??
+        LazyInitializer.EnsureInitialized(ref _removeCommand, ref _removeCommandLock, CreateRemoveCommand);
 
     public TaskItemViewModel TaskItem { get; set; }
     public string Id => TaskItem.Id;

@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" />
+    <InternalsVisibleTo Include="Unlimotion" />
+    <InternalsVisibleTo Include="Unlimotion.Test" />
   </ItemGroup>
 
   <ItemGroup>

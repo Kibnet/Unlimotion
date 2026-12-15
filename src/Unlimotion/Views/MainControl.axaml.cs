@@ -10,6 +10,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -169,7 +170,11 @@ namespace Unlimotion.Views
         {
             TaskHistory = new TaskHistoryPaneViewModel(new GitTaskHistoryProvider());
             InitializeComponent();
-            EmbeddedHotkeyHelpPanel.CloseRequested += (_, _) => HideHotkeyHelp();
+            if (OperatingSystem.IsAndroid())
+            {
+                EnableRootTaskVirtualization();
+            }
+
             AddHandler(KeyDownEvent, MainControl_OnKeyDown, RoutingStrategies.Tunnel);
             AddHandler(GotFocusEvent, MainControl_OnGotFocus, RoutingStrategies.Tunnel);
             AddHandler(DragDrop.DropEvent, Drop);
@@ -177,6 +182,81 @@ namespace Unlimotion.Views
             DataContextChanged += MainWindow_DataContextChanged;
             AttachedToVisualTree += MainControl_OnAttachedToVisualTree;
             DetachedFromVisualTree += MainControl_OnDetachedFromVisualTree;
+        }
+
+        private TreeView? _virtualRootTaskTree;
+
+        internal void EnableRootTaskVirtualization()
+        {
+            if (_virtualRootTaskTree is not null)
+            {
+                return;
+            }
+
+            var tree = AllTasksTree;
+            _virtualRootTaskTree = tree;
+            tree.ItemsPanel = new FuncTemplate<Panel?>(() =>
+            {
+                var panel = new VirtualizingStackPanel { CacheLength = 0.5 };
+                if (DataContext is MainWindowViewModel { IsShowingProvisionalTasks: true })
+                {
+                    // Realize only the visible rows for the first layout. Prefetch
+                    // the scrolling buffer once the first frame has been rendered.
+                    panel.CacheLength = 0;
+                    Dispatcher.UIThread.Post(() => panel.CacheLength = 0.5, DispatcherPriority.Background);
+                }
+                return panel;
+            });
+            tree.SelectionChanged += (_, _) =>
+            {
+                if (tree.SelectedItem is not TaskWrapperViewModel selected ||
+                    tree.TreeContainerFromItem(selected) is not null)
+                {
+                    return;
+                }
+
+                var source = tree.ItemsSource;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!tree.IsAttachedToVisualTree() || !ReferenceEquals(tree.ItemsSource, source) ||
+                        !ReferenceEquals(tree.SelectedItem, selected) || tree.TreeContainerFromItem(selected) is not null)
+                    {
+                        return;
+                    }
+
+                    // ItemsControl.ScrollIntoView resolves only direct items. Realizing the
+                    // expanded root lets TreeView realize and scroll to the selected descendant.
+                    var root = selected;
+                    while (root.Parent is { } parent)
+                    {
+                        root = parent;
+                    }
+
+                    tree.ScrollIntoView(root);
+                }, DispatcherPriority.Loaded);
+            };
+        }
+
+        private static IEnumerable<TaskWrapperViewModel> EnumerateExpandedItems(IEnumerable<TaskWrapperViewModel> roots)
+        {
+            var pending = new Stack<TaskWrapperViewModel>(roots.Reverse());
+            var visited = new HashSet<TaskWrapperViewModel>(ReferenceEqualityComparer.Instance);
+            while (pending.TryPop(out var item))
+            {
+                if (!visited.Add(item))
+                {
+                    continue;
+                }
+
+                yield return item;
+                if (item.IsExpanded)
+                {
+                    foreach (var child in item.SubTasks.Reverse())
+                    {
+                        pending.Push(child);
+                    }
+                }
+            }
         }
 
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -345,6 +425,7 @@ namespace Unlimotion.Views
 
         private void MainControl_OnCultureChanged(object? sender, EventArgs e)
         {
+            _savedTabWidth = null;
             _mainTabWidthCache.Clear();
             QueueMainTabsOverflowUpdate();
             QueueFilterToolbarLayoutUpdate();
@@ -614,10 +695,45 @@ namespace Unlimotion.Views
                 .Max();
         }
 
+        private void TaskTab_OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+        {
+            if (sender is Grid grid) EnsureTaskFilters(grid);
+        }
+
+        // Tab content stays alive across visits. Only build the search and filter controls
+        // for the active tab, keeping their state when the user switches away and back.
+        private static void EnsureTaskFilters(Grid grid)
+        {
+            const string key = "TaskFilterToolbar";
+            if (!grid.Resources.TryGetValue(key, out var resource) || resource is not IDataTemplate template)
+                return;
+
+            var toolbar = template.Build(grid.DataContext)
+                ?? throw new InvalidOperationException("The task toolbar template must produce a control.");
+            grid.Resources.Remove(key);
+            grid.Children.Insert(0, toolbar);
+        }
+
+        private void RoadmapHost_OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+        {
+            EnsureRoadmapGraph(sender as Grid);
+        }
+
+        private static void EnsureRoadmapGraph(Grid? host)
+        {
+            if (host is { Children.Count: 0 }) host.Children.Add(new GraphControl());
+        }
+
         private void MainTabs_OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
         {
             if (ReferenceEquals(sender, e.Source))
             {
+                if (sender is TabControl { SelectedItem: TabItem { Content: Grid host } } &&
+                    ReferenceEquals(host, RoadmapHost))
+                {
+                    EnsureRoadmapGraph(host);
+                }
+
                 QueueMainTabsOverflowUpdate();
                 QueueFilterToolbarLayoutUpdate();
             }
@@ -667,6 +783,12 @@ namespace Unlimotion.Views
                 return;
             }
 
+            // The saved tab strip is disabled until the live data arrives. Measuring
+            // hidden headers would reveal and hide every tab again before the first frame.
+            if (_savedTabWidth is { } width && Math.Abs(width - availableWidth) <= 0.5)
+                return;
+
+            _savedTabWidth = null;
             ApplyMainTabsHostWidth(availableWidth);
             var tabWidths = MeasureMainTabWidths(tabs);
             var allTabsWidth = tabWidths.Values.Sum();
@@ -1262,6 +1384,7 @@ namespace Unlimotion.Views
                 return;
             }
 
+            if (isVisible) HotkeyHelpFrame.Child ??= new HotkeyHelpPanel(HideHotkeyHelp);
             HotkeyHelpOverlayHost.IsVisible = isVisible;
             if (isVisible)
             {
@@ -2730,7 +2853,8 @@ namespace Unlimotion.Views
 
         private bool FocusCurrentTaskInlineTitleEditor(TreeView tree, string? currentTaskId)
         {
-            if (string.IsNullOrWhiteSpace(currentTaskId))
+            if (DataContext is MainWindowViewModel { IsShowingProvisionalTasks: true } ||
+                string.IsNullOrWhiteSpace(currentTaskId))
             {
                 return false;
             }
@@ -3049,7 +3173,25 @@ namespace Unlimotion.Views
                         break;
                     }
                     case TreeCommandKind.SelectAll:
-                        tree.SelectAll();
+                        if (ReferenceEquals(tree, _virtualRootTaskTree) && GetTreeRoots(tree) is { } allRoots)
+                        {
+                            var desired = EnumerateExpandedItems(allRoots).ToArray();
+                            var selectedItems = tree.SelectedItems;
+                            foreach (var removed in selectedItems.Cast<object>().Except(desired).ToArray())
+                            {
+                                selectedItems.Remove(removed);
+                            }
+
+                            foreach (var added in desired.Except(selectedItems.OfType<TaskWrapperViewModel>()).ToArray())
+                            {
+                                selectedItems.Add(added);
+                            }
+                        }
+                        else
+                        {
+                            tree.SelectAll();
+                        }
+
                         break;
                     case TreeCommandKind.CopyOutline:
                     {

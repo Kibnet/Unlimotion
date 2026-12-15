@@ -68,6 +68,7 @@ jobs:
     - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
       with:
         global-json-file: global.json
+        dotnet-version: 10.0.x
     - name: Prepare local NuGet feed directory
       shell: pwsh
       run: New-Item -ItemType Directory -Force artifacts/nuget-local | Out-Null
@@ -306,6 +307,7 @@ jobs:
     - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
       with:
         global-json-file: global.json
+        dotnet-version: 10.0.x
     - name: Install public CLI and check help
       shell: pwsh
       run: |
