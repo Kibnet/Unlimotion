@@ -274,11 +274,11 @@ public partial class App : Application
 
         if (Dispatcher.UIThread.CheckAccess())
         {
-            return (Current as App)?.startupList?.TryBack() == true || viewModel.TryHandleTaskCardBackGesture();
+            return (Current as App)?.startupList?.TryBack() ?? viewModel.TryHandleTaskCardBackGesture();
         }
 
         return Dispatcher.UIThread
-            .InvokeAsync(() => (Current as App)?.startupList?.TryBack() == true || viewModel.TryHandleTaskCardBackGesture())
+            .InvokeAsync(() => (Current as App)?.startupList?.TryBack() ?? viewModel.TryHandleTaskCardBackGesture())
             .GetAwaiter()
             .GetResult();
     }

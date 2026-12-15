@@ -13,6 +13,11 @@ namespace Unlimotion.Views
             InitializeComponent();
         }
 
+        internal HotkeyHelpPanel(Action close) : this()
+        {
+            CloseRequested += (_, _) => close();
+        }
+
         private void CloseButton_OnClick(object? sender, RoutedEventArgs e)
         {
             CloseRequested?.Invoke(this, EventArgs.Empty);

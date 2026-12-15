@@ -18,8 +18,10 @@ internal sealed record SavedViewFilters(string[] Include, string[] Exclude, stri
 
 internal sealed record SavedVisit(string Id, DateTimeOffset Opened);
 
+internal sealed record SavedTabLayout(bool[] Visible, double MenuLeft, double Width);
+
 internal sealed record SavedTaskView(string Tab, string Search, string Preferences, SavedViewFilters Filters,
-    SavedTaskRow[] Rows, SavedTaskRow? Selection, bool Details, SavedVisit[] History);
+    SavedTaskRow[] Rows, SavedTaskRow? Selection, bool Details, SavedVisit[] History, SavedTabLayout? Layout = null);
 
 [JsonSerializable(typeof(SavedTaskView))]
 internal partial class ViewCacheJson : JsonSerializerContext { }

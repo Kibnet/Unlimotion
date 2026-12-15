@@ -175,7 +175,6 @@ namespace Unlimotion.Views
                 EnableRootTaskVirtualization();
             }
 
-            EmbeddedHotkeyHelpPanel.CloseRequested += (_, _) => HideHotkeyHelp();
             AddHandler(KeyDownEvent, MainControl_OnKeyDown, RoutingStrategies.Tunnel);
             AddHandler(GotFocusEvent, MainControl_OnGotFocus, RoutingStrategies.Tunnel);
             AddHandler(DragDrop.DropEvent, Drop);
@@ -693,6 +692,11 @@ namespace Unlimotion.Views
                 })
                 .DefaultIfEmpty(0d)
                 .Max();
+        }
+
+        private void RoadmapHost_OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+        {
+            if (sender is Grid { Children.Count: 0 } host) host.Children.Add(new GraphControl());
         }
 
         private void MainTabs_OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -1343,6 +1347,7 @@ namespace Unlimotion.Views
                 return;
             }
 
+            if (isVisible) HotkeyHelpFrame.Child ??= new HotkeyHelpPanel(HideHotkeyHelp);
             HotkeyHelpOverlayHost.IsVisible = isVisible;
             if (isVisible)
             {

@@ -1055,32 +1055,35 @@ public class MainScreenLoadingUiTests
                 var checkpoint = Path.Combine(fixture.Cache, "graph");
                 var cache = new StartupViewCache(checkpoint, "A");
                 saved.Rows[1] = saved.Rows[1] with { Title = "Old title" };
-                cache.Write(saved with { Details = false });
+                cache.Write(saved with { Details = false, Selection = saved.Rows[1] });
                 var copy = cache.Read(preferences)!;
+                await Assert.That(copy.Layout).IsNotNull();
+                await Assert.That(copy.Layout!.Visible.Length).IsEqualTo(9);
                 await Assert.That(new StartupViewCache(checkpoint, "B").Read(preferences)).IsNull();
                 await Assert.That(cache.Read("changed")).IsNull();
-                var preview = new StartupTaskList(copy, vm.OpenSettings);
-                host.Children.Add(preview);
+                var preview = control.ShowStartupView(vm, copy);
+                await Assert.That(preview.SelectedItem).IsSameReferenceAs(copy.Rows[1]);
                 Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
                 var row = FindControlByAutomationId<Button>(preview, "StartupRow1");
                 Click(window, row);
                 await Assert.That(preview.Selection?.Id).IsEqualTo(copy.Rows[1].Id);
                 await Assert.That(preview.Details).IsTrue();
-                await Assert.That(preview.GetVisualDescendants().OfType<TextBlock>()
+                await Assert.That(preview.Card.GetVisualDescendants().OfType<TextBox>()
                     .Any(text => text.Text == "Old title" && text.IsEffectivelyVisible)).IsTrue();
                 scroll.Offset = default;
                 control.RestoreStartupView(vm, preview);
-                host.Children.Remove(preview);
+                control.HideStartupView(vm, preview);
                 await Assert.That(WaitFor(() => scroll.Offset.Y > 0 && vm.DetailsAreOpen)).IsTrue();
                 await Assert.That(vm.CurrentTaskItem?.Id).IsEqualTo(copy.Rows[1].Id);
                 await Assert.That(vm.CurrentTaskItem?.Title == "Old title").IsFalse();
                 await Assert.That(vm.DetailsAreOpen).IsTrue();
-                var stale = new StartupTaskList(copy with { Details = true,
-                    Selection = copy.Rows[1] with { Id = "missing" } }, vm.OpenSettings);
+                var stale = control.ShowStartupView(vm, copy with { Details = true,
+                    Selection = copy.Rows[1] with { Id = "missing" } });
                 control.RestoreStartupView(vm, stale);
                 Dispatcher.UIThread.RunJobs();
                 await Assert.That(vm.DetailsAreOpen).IsFalse();
-                await Assert.That(stale.TryBack()).IsTrue();
+                control.HideStartupView(vm, stale);
                 var file = Directory.GetFiles(fixture.Cache, "*.view2").Single();
                 var bytes = File.ReadAllBytes(file);
                 bytes[^1] ^= 1;
@@ -1108,34 +1111,71 @@ public class MainScreenLoadingUiTests
             var row = new SavedTaskRow("task-1", "Cached task", "", Unlimotion.Domain.TaskStatus.Prepared, [], false);
             var view = new SavedTaskView("AllTasks", "", "",
                 new SavedViewFilters([], [], [], [], null, false, null, null), [row], null, false, []);
-            var preview = new StartupTaskList(view, () => { });
-            var host = new ContentControl
-            {
-                Padding = new Thickness(0, 40, 0, 12),
-                HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-                VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Stretch,
-                Content = preview
-            };
-            var window = CreateWindow(host);
+            using var context = TestMainWindowContext.Create(TimeSpan.Zero);
+            var vm = context.MainWindowViewModel;
+            var screen = new MainScreen { DataContext = vm, Padding = new Thickness(0, 40, 0, 12) };
+            var control = screen.FindControl<MainControl>("MainControl")!;
+            var layout = new SavedTabLayout([true, true, true, false, false, false, false, false, false], 254, 360);
+            var preview = control.ShowStartupView(vm, view with { Layout = layout });
+            var overflow = control.FindControl<Button>("MainTabsOverflowButton")!;
+            await Assert.That(overflow.IsVisible).IsTrue();
+            await Assert.That(overflow.Margin.Left).IsEqualTo(layout.MenuLeft);
+            await Assert.That(control.FindControl<TabControl>("MainTabs")!.Width).IsEqualTo(layout.Width);
+            var window = CreateWindow(screen);
+            window.Width = 390;
             window.RequestedThemeVariant = ThemeVariant.Dark;
             window.Show();
             try
             {
                 Dispatcher.UIThread.RunJobs();
                 var button = FindControlByAutomationId<Button>(preview, "StartupRow0");
-                await Assert.That(preview.TranslatePoint(default, window)!.Value.Y >= 40).IsTrue();
-                await Assert.That(preview.Background).IsEqualTo((Avalonia.Media.IBrush?)Avalonia.Media.Brushes.Black);
+                var settings = FindControlByAutomationId<Button>(screen, "GlobalSettingsButton");
+                var tabs = control.FindControl<TabControl>("MainTabs")!;
+                var search = screen.GetVisualDescendants().OfType<Unlimotion.Views.SearchControl.SearchBar>().First();
+                await Assert.That(settings.TranslatePoint(default, window)!.Value.Y >= 40).IsTrue();
+                await Assert.That(preview.TranslatePoint(default, window)!.Value.Y >
+                    search.TranslatePoint(default, window)!.Value.Y).IsTrue();
+                await Assert.That(preview.ActualThemeVariant).IsEqualTo(ThemeVariant.Dark);
+                await Assert.That(vm.Settings.IsSourceMutationBlocked).IsTrue();
+                await Assert.That(vm.IsInitialTaskLoadingOverlayVisible).IsFalse();
+                await Assert.That(settings.IsEffectivelyEnabled).IsTrue();
                 Click(window, button);
                 await Assert.That(preview.Details).IsTrue();
-                var title = preview.GetVisualDescendants().OfType<TextBlock>()
-                    .Single(t => t.Text == row.Title && t.FontSize == 19);
-                var card = title.GetVisualAncestors().OfType<Border>().First(b => b.Parent is Grid);
-                await Assert.That(card.Background).IsEqualTo((Avalonia.Media.IBrush?)Avalonia.Media.Brushes.Black);
+                var editors = preview.Card.GetVisualDescendants().OfType<TextBox>().ToList();
+                await Assert.That(editors.Count).IsEqualTo(2);
+                await Assert.That(editors.All(editor => editor.IsReadOnly)).IsTrue();
                 window.RequestedThemeVariant = ThemeVariant.Light;
                 Dispatcher.UIThread.RunJobs();
-                await Assert.That(preview.Background).IsEqualTo((Avalonia.Media.IBrush?)Avalonia.Media.Brushes.White);
-                await Assert.That(card.Background).IsEqualTo((Avalonia.Media.IBrush?)Avalonia.Media.Brushes.White);
+                await Assert.That(preview.Card.ActualThemeVariant).IsEqualTo(ThemeVariant.Light);
+                await Assert.That(vm.CanToggleDetails).IsTrue();
                 await Assert.That(preview.TryBack()).IsTrue();
+                await Assert.That(vm.CanToggleDetails).IsFalse();
+                var host = screen.FindControl<Grid>("SettingsHost")!;
+                await Assert.That(host.Children.Count).IsEqualTo(0);
+                Click(window, settings);
+                await Assert.That(vm.IsSettingsOpen).IsTrue();
+                var panel = host.Children.OfType<SettingsControl>().Single();
+                await Assert.That(panel.DataContext).IsSameReferenceAs(vm.Settings);
+                vm.CloseSettings();
+                vm.Search.SearchText = "task-1";
+                await Assert.That(preview.Items.Count).IsEqualTo(1);
+                vm.Search.SearchText = "Loaded";
+                await Assert.That(preview.Items.Count).IsEqualTo(0);
+                vm.OpenSettings();
+                await vm.Connect();
+                control.RestoreStartupView(vm, preview);
+                control.HideStartupView(vm, preview);
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(vm.Search.SearchText).IsEqualTo("Loaded");
+                await Assert.That(vm.IsSettingsOpen).IsTrue();
+                await Assert.That(host.Children.Single()).IsSameReferenceAs(panel);
+                vm.CloseSettings();
+                await Assert.That(vm.Settings.IsSourceMutationBlocked).IsFalse();
+                await Assert.That(window.Content).IsSameReferenceAs(screen);
+                await Assert.That(control.FindControl<TabControl>("MainTabs")).IsSameReferenceAs(tabs);
+                await Assert.That(FindControlByAutomationId<Button>(screen, "GlobalSettingsButton")).IsSameReferenceAs(settings);
+                await Assert.That(search.IsEffectivelyVisible).IsTrue();
+                await Assert.That(control.FindControl<TreeView>("AllTasksTree")!.IsEffectivelyVisible).IsTrue();
             }
             finally
             {
@@ -1145,7 +1185,7 @@ public class MainScreenLoadingUiTests
     }
 
     [Test]
-    public async Task CachedView_RestoresLastOpenedTabAndVisitDateAfterDelayedScreenCreation()
+    public async Task CachedView_RestoresLastOpenedTabAndVisitDateOnTheSameScreen()
     {
         await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
         await session.DispatchAsync(async () =>
@@ -1157,9 +1197,10 @@ public class MainScreenLoadingUiTests
             var saved = new SavedTaskView("LastOpened", "Loaded", StartupViewCache.Preferences(vm),
                 new SavedViewFilters([], [], [], [], null, false, null, null), [item], item, false,
                 [new SavedVisit("task-1", date), new SavedVisit("deleted", date)]);
-            var preview = new StartupTaskList(saved, vm.OpenSettings);
-            var host = new Panel { Children = { preview } };
-            var window = CreateWindow(host);
+            var screen = new MainScreen { DataContext = vm };
+            var control = screen.FindControl<MainControl>("MainControl")!;
+            var preview = control.ShowStartupView(vm, saved);
+            var window = CreateWindow(screen);
             window.Show();
             try
             {
@@ -1168,13 +1209,11 @@ public class MainScreenLoadingUiTests
                 await Assert.That(preview.Details).IsTrue();
                 await Assert.That(vm.IsInitialized).IsFalse();
                 await Assert.That(preview.TryBack()).IsTrue();
-                vm.Search.SearchText = saved.Search;
+                await Assert.That(vm.Search.SearchText).IsEqualTo(saved.Search);
+                await Assert.That(vm.LastOpenedMode).IsTrue();
                 await vm.Connect();
-                var screen = new MainScreen { DataContext = vm };
-                host.Children.Insert(0, screen);
-                var control = screen.FindControl<MainControl>("MainControl")!;
                 control.RestoreStartupView(vm, preview);
-                host.Children.Remove(preview);
+                control.HideStartupView(vm, preview);
                 await Assert.That(WaitFor(() => vm.LastOpenedMode && vm.LastOpenedItems.Count == 1)).IsTrue();
                 await Assert.That(vm.LastOpenedItems.Single().SpecialDateTime).IsEqualTo((DateTimeOffset?)date);
                 var again = control.CaptureStartupView(vm)!;

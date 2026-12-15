@@ -685,6 +685,7 @@
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
         <Style Selector="PathIcon.RemoveButtonIcon">
+            <Setter Property="Data" Value="M15.5,5.9 L14.1,4.5 L10,8.6 L5.9,4.5 L4.5,5.9 L8.6,10 L4.5,14.1 L5.9,15.5 L10,11.4 L14.1,15.5 L15.5,14.1 L11.4,10 Z"/>
             <Setter Property="Width" Value="12"/>
             <Setter Property="Height" Value="12"/>
             <Setter Property="Foreground" Value="#B3261E"/>
@@ -773,7 +774,7 @@
                         Click="CompletionCriterionRemoveButton_OnClick"
                         ToolTip.Tip="{DynamicResource Remove}"
                         AutomationProperties.AutomationId="CompletionCriterionRemoveButton">
-                    <PathIcon Classes="RemoveButtonIcon" Data="M15.5,5.9 L14.1,4.5 L10,8.6 L5.9,4.5 L4.5,5.9 L8.6,10 L4.5,14.1 L5.9,15.5 L10,11.4 L14.1,15.5 L15.5,14.1 L11.4,10 Z"/>
+                    <PathIcon Classes="RemoveButtonIcon"/>
                 </Button>
             </Grid>
         </DataTemplate>
@@ -806,7 +807,7 @@
                         Classes="TaskRowRemoveButton"
                         ToolTip.Tip="{DynamicResource Remove}"
                         Command="{Binding RemoveCommand}">
-                    <PathIcon Classes="RemoveButtonIcon" Data="M15.5,5.9 L14.1,4.5 L10,8.6 L5.9,4.5 L4.5,5.9 L8.6,10 L4.5,14.1 L5.9,15.5 L10,11.4 L14.1,15.5 L15.5,14.1 L11.4,10 Z"/>
+                    <PathIcon Classes="RemoveButtonIcon"/>
                 </Button>
             </Grid>
         </DataTemplate>
@@ -974,7 +975,7 @@
                              AutomationProperties.AutomationId="AllTasksTabItem">
                         <Grid RowDefinitions= "Auto,*">
                             <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
-                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems">
+                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
                                     <views:EmojiFilterMultiSelectSearchBox Filters="{Binding EmojiFilters}"
                                                                            Watermark="{DynamicResource EmojiFilterSearchWatermark}"
                                                                            NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
@@ -1062,7 +1063,7 @@
                              AutomationProperties.AutomationId="LastCreatedTabItem">
                         <Grid RowDefinitions="Auto,*">
                             <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
-                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems">
+                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
                                     <views:EmojiFilterMultiSelectSearchBox Filters="{Binding LastCreatedEmoji.IncludeFilters}"
                                                                            Watermark="{DynamicResource EmojiFilterSearchWatermark}"
                                                                            NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
@@ -1174,7 +1175,7 @@
                                                     ToolTip.Tip="{DynamicResource Remove}"
                                                     HorizontalAlignment="Right"
                                                     Command="{Binding RemoveCommand}">
-                                                <PathIcon Classes="RemoveButtonIcon" Data="M15.5,5.9 L14.1,4.5 L10,8.6 L5.9,4.5 L4.5,5.9 L8.6,10 L4.5,14.1 L5.9,15.5 L10,11.4 L14.1,15.5 L15.5,14.1 L11.4,10 Z"/>
+                                                <PathIcon Classes="RemoveButtonIcon"/>
                                             </Button>
                                         </Grid>
                                     </TreeDataTemplate>
@@ -1187,7 +1188,7 @@
                              AutomationProperties.AutomationId="LastUpdatedTabItem">
                         <Grid RowDefinitions="Auto,*">
                             <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
-                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems">
+                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
                                     <views:EmojiFilterMultiSelectSearchBox Filters="{Binding LastUpdatedEmoji.IncludeFilters}"
                                                                            Watermark="{DynamicResource EmojiFilterSearchWatermark}"
                                                                            NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
@@ -1299,7 +1300,7 @@
                                                     ToolTip.Tip="{DynamicResource Remove}"
                                                     HorizontalAlignment="Right"
                                                     Command="{Binding RemoveCommand}">
-                                                <PathIcon Classes="RemoveButtonIcon" Data="M15.5,5.9 L14.1,4.5 L10,8.6 L5.9,4.5 L4.5,5.9 L8.6,10 L4.5,14.1 L5.9,15.5 L10,11.4 L14.1,15.5 L15.5,14.1 L11.4,10 Z"/>
+                                                <PathIcon Classes="RemoveButtonIcon"/>
                                             </Button>
                                         </Grid>
                                     </TreeDataTemplate>
@@ -1312,7 +1313,7 @@
                              AutomationProperties.AutomationId="UnlockedTabItem">
                         <Grid RowDefinitions="Auto,*">
                             <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
-                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems">
+                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
                                     <views:EmojiFilterMultiSelectSearchBox Filters="{Binding UnlockedEmoji.IncludeFilters}"
                                                                            Watermark="{DynamicResource EmojiFilterSearchWatermark}"
                                                                            NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
@@ -1416,7 +1417,7 @@
                                                     ToolTip.Tip="{DynamicResource Remove}"
                                                     HorizontalAlignment="Right"
                                                     Command="{Binding RemoveCommand}">
-                                                <PathIcon Classes="RemoveButtonIcon" Data="M15.5,5.9 L14.1,4.5 L10,8.6 L5.9,4.5 L4.5,5.9 L8.6,10 L4.5,14.1 L5.9,15.5 L10,11.4 L14.1,15.5 L15.5,14.1 L11.4,10 Z"/>
+                                                <PathIcon Classes="RemoveButtonIcon"/>
                                             </Button>
                                         </Grid>
                                     </TreeDataTemplate>
@@ -1429,7 +1430,7 @@
                              AutomationProperties.AutomationId="InProgressTabItem">
                         <Grid RowDefinitions="Auto,*">
                             <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
-                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems">
+                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
                                     <views:EmojiFilterMultiSelectSearchBox Filters="{Binding InProgressEmoji.IncludeFilters}"
                                                                            Watermark="{DynamicResource EmojiFilterSearchWatermark}"
                                                                            NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
@@ -1529,7 +1530,7 @@
                                                     ToolTip.Tip="{DynamicResource Remove}"
                                                     HorizontalAlignment="Right"
                                                     Command="{Binding RemoveCommand}">
-                                                <PathIcon Classes="RemoveButtonIcon" Data="M15.5,5.9 L14.1,4.5 L10,8.6 L5.9,4.5 L4.5,5.9 L8.6,10 L4.5,14.1 L5.9,15.5 L10,11.4 L14.1,15.5 L15.5,14.1 L11.4,10 Z"/>
+                                                <PathIcon Classes="RemoveButtonIcon"/>
                                             </Button>
                                         </Grid>
                                     </TreeDataTemplate>
@@ -1542,7 +1543,7 @@
                              AutomationProperties.AutomationId="CompletedTabItem">
                         <Grid RowDefinitions="Auto,*">
                             <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
-                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems">
+                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
                                     <views:EmojiFilterMultiSelectSearchBox Filters="{Binding CompletedEmoji.IncludeFilters}"
                                                                            Watermark="{DynamicResource EmojiFilterSearchWatermark}"
                                                                            NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
@@ -1655,7 +1656,7 @@
                                                     ToolTip.Tip="{DynamicResource Remove}"
                                                     HorizontalAlignment="Right"
                                                     Command="{Binding RemoveCommand}">
-                                                <PathIcon Classes="RemoveButtonIcon" Data="M15.5,5.9 L14.1,4.5 L10,8.6 L5.9,4.5 L4.5,5.9 L8.6,10 L4.5,14.1 L5.9,15.5 L10,11.4 L14.1,15.5 L15.5,14.1 L11.4,10 Z"/>
+                                                <PathIcon Classes="RemoveButtonIcon"/>
                                             </Button>
                                         </Grid>
                                     </TreeDataTemplate>
@@ -1668,7 +1669,7 @@
                              AutomationProperties.AutomationId="ArchivedTabItem">
                         <Grid RowDefinitions="Auto,*">
                             <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
-                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems">
+                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
                                     <views:EmojiFilterMultiSelectSearchBox Filters="{Binding ArchivedEmoji.IncludeFilters}"
                                                                            Watermark="{DynamicResource EmojiFilterSearchWatermark}"
                                                                            NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
@@ -1781,7 +1782,7 @@
                                                     ToolTip.Tip="{DynamicResource Remove}"
                                                     HorizontalAlignment="Right"
                                                     Command="{Binding RemoveCommand}">
-                                                <PathIcon Classes="RemoveButtonIcon" Data="M15.5,5.9 L14.1,4.5 L10,8.6 L5.9,4.5 L4.5,5.9 L8.6,10 L4.5,14.1 L5.9,15.5 L10,11.4 L14.1,15.5 L15.5,14.1 L11.4,10 Z"/>
+                                                <PathIcon Classes="RemoveButtonIcon"/>
                                             </Button>
                                         </Grid>
                                     </TreeDataTemplate>
@@ -1794,7 +1795,7 @@
                              AutomationProperties.AutomationId="LastOpenedTabItem">
                         <Grid RowDefinitions="Auto,*">
                             <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
-                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems">
+                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
                                     <views:EmojiFilterMultiSelectSearchBox Filters="{Binding LastOpenedEmoji.IncludeFilters}"
                                                                            Watermark="{DynamicResource EmojiFilterSearchWatermark}"
                                                                            NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
@@ -1887,7 +1888,7 @@
                                                     ToolTip.Tip="{DynamicResource Remove}"
                                                     HorizontalAlignment="Right"
                                                     Command="{Binding RemoveCommand}">
-                                                <PathIcon Classes="RemoveButtonIcon" Data="M15.5,5.9 L14.1,4.5 L10,8.6 L5.9,4.5 L4.5,5.9 L8.6,10 L4.5,14.1 L5.9,15.5 L10,11.4 L14.1,15.5 L15.5,14.1 L11.4,10 Z"/>
+                                                <PathIcon Classes="RemoveButtonIcon"/>
                                             </Button>
                                         </Grid>
                                     </TreeDataTemplate>
@@ -1898,7 +1899,7 @@
                     <!--Roadmap-->
                     <TabItem Header="{DynamicResource Roadmap}" IsSelected="{Binding GraphMode, Mode=OneWayToSource}"
                              AutomationProperties.AutomationId="RoadmapTabItem">
-                        <views:GraphControl DataContext="{Binding Graph}"/>
+                        <Grid DataContext="{Binding Graph}" AttachedToVisualTree="RoadmapHost_OnAttachedToVisualTree"/>
                     </TabItem>
                 </TabControl>
                 <Button x:Name="MainTabsOverflowButton"
@@ -1942,7 +1943,7 @@
             </Grid>
             <SplitView.Pane>
                 <Grid VerticalAlignment="Stretch" HorizontalAlignment="Stretch" ColumnDefinitions="*,Auto">
-                    <ToggleButton Width="20" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Content="↔️" VerticalAlignment="Stretch" Grid.Column="1" IsChecked="{Binding !DetailsAreOpen}"
+                    <ToggleButton Width="20" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Content="↔️" VerticalAlignment="Stretch" Grid.Column="1" IsChecked="{Binding !DetailsAreOpen}" IsEnabled="{Binding CanToggleDetails}"
                                   AutomationProperties.AutomationId="DetailsPaneToggleButton"></ToggleButton>
                     <Border x:Name="CurrentTaskDetailsPanelFrame"
                             Grid.Column="0"
@@ -2699,7 +2700,7 @@
                 <Border Grid.Row="1" ZIndex="88" Padding="12,4" IsHitTestVisible="False"
                         VerticalAlignment="Bottom" HorizontalAlignment="Center"
                         Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
-                        IsVisible="{Binding IsShowingProvisionalTasks}"
+                        IsVisible="{Binding IsCheckingCachedTasks}"
                         AutomationProperties.AutomationId="ProvisionalTaskStatus">
                     <TextBlock Text="{DynamicResource CheckingCachedTasks}"/>
                 </Border>
@@ -2784,9 +2785,8 @@
                     BorderBrush="{DynamicResource ThemeControlMidBrush}"
                     CornerRadius="6"
                     Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
-                    AutomationProperties.AutomationId="HotkeyHelpOverlayPanelFrame">
-                <views:HotkeyHelpPanel x:Name="EmbeddedHotkeyHelpPanel"/>
-            </Border>
+                    x:Name="HotkeyHelpFrame"
+                    AutomationProperties.AutomationId="HotkeyHelpOverlayPanelFrame"/>
         </Grid>
     </Grid>
 

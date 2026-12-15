@@ -125,18 +125,16 @@
                                     <TextBlock Text="{DynamicResource SettingsSourceBusyHint}" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
-                            <views:SettingsControl Grid.Row="2" DataContext="{Binding Settings}"/>
+                            <Grid Grid.Row="2" x:Name="SettingsHost" DataContext="{Binding Settings}"/>
                         </Grid>
                     </Border>
                 </Grid>
                 <Grid x:Name="SettingsHotkeyHelpOverlayHost" Panel.ZIndex="120"
                       IsVisible="False" Focusable="True" Background="#66000000"
                       AutomationProperties.AutomationId="SettingsHotkeyHelpOverlayHost">
-                    <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8"
+                    <Border x:Name="SettingsHelpFrame" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8"
                             MaxWidth="560" MaxHeight="{Binding $parent[Grid].Bounds.Height}"
-                            CornerRadius="6" Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
-                        <views:HotkeyHelpPanel x:Name="SettingsHotkeyHelpPanel"/>
-                    </Border>
+                            CornerRadius="6" Background="{DynamicResource SystemControlBackgroundAltHighBrush}"/>
                 </Grid>
 
             </Panel>

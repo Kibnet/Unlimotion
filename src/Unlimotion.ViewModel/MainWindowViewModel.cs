@@ -17,7 +17,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Unlimotion.TaskTree;
-using Unlimotion.ViewModel.Search;
 using Unlimotion.ViewModel.Localization;
 using DomainTaskStatus = Unlimotion.Domain.TaskStatus;
 using L10n = Unlimotion.ViewModel.Localization.Localization;
@@ -1144,43 +1143,9 @@ namespace Unlimotion.ViewModel
                     shared.Throttle(TimeSpan.FromMilliseconds(SearchDefinition.DefaultThrottleMs), RxSchedulers.MainThreadScheduler)))
                 .Select(searchText =>
                 {
-                    var userText = (searchText.Item1 ?? "").Trim();
-                    var fuzzyText = searchText.Item2;
-
-                    if (string.IsNullOrEmpty(userText))
-                        return new Func<TaskItemViewModel, bool>(_ => true);
-
-                    var words = SearchDefinition.NormalizeText(userText)
-                        .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-                    if (words.Length == 0)
-                        return (_ => true);
-
-                    if (fuzzyText)
-                    {
-                        return task =>
-                        {
-                            var source = SearchDefinition.NormalizeText($"{task.OnlyTextTitle} {task.Description} {task.GetAllEmoji} {task.Id}");
-                            foreach (var w in words)
-                            {
-                                var maxDist = FuzzyMatcher.GetMaxDistanceForWord(w);
-                                if (!FuzzyMatcher.IsFuzzyMatch(source, w, maxDist))
-                                    return false;
-                            }
-                            return true;
-                        };
-                    }
-
-                    return task =>
-                    {
-                        var source = SearchDefinition.NormalizeText(
-                            $"{task.OnlyTextTitle} {task.Description} {task.GetAllEmoji} {task.Id}");
-
-                        foreach (var w in words)
-                            if (!source.Contains(w))
-                                return false;
-                        return true;
-                    };
+                    var matches = SearchDefinition.CreateMatcher(searchText.Item1, searchText.Item2);
+                    if (matches == null) return new Func<TaskItemViewModel, bool>(_ => true);
+                    return task => matches($"{task.OnlyTextTitle} {task.Description} {task.GetAllEmoji} {task.Id}");
                 });
 
             #endregion Поиск
@@ -3184,9 +3149,12 @@ namespace Unlimotion.ViewModel
         public string Title { get; set; }
         [AlsoNotifyFor(nameof(IsInitialTaskLoadingOverlayVisible))]
         public bool IsTasksLoading { get; private set; }
-        [AlsoNotifyFor(nameof(IsInitialTaskLoadingOverlayVisible))]
+        [AlsoNotifyFor(nameof(IsInitialTaskLoadingOverlayVisible), nameof(IsCheckingCachedTasks))]
         public bool IsShowingProvisionalTasks { get; private set; }
-        public bool IsInitialTaskLoadingOverlayVisible => IsTasksLoading && !IsShowingProvisionalTasks;
+        [AlsoNotifyFor(nameof(IsInitialTaskLoadingOverlayVisible), nameof(IsCheckingCachedTasks), nameof(CanToggleDetails))]
+        public bool IsShowingSavedView { get; internal set; }
+        public bool IsCheckingCachedTasks => IsShowingSavedView || IsShowingProvisionalTasks;
+        public bool IsInitialTaskLoadingOverlayVisible => IsTasksLoading && !IsCheckingCachedTasks;
         public bool AllTasksMode { get; set; }
         public bool UnlockedMode { get; set; }
         public bool InProgressMode { get; set; }
@@ -3572,7 +3540,9 @@ namespace Unlimotion.ViewModel
         public ReadOnlyObservableCollection<TaskStatusFilter> ArchivedStatusFilters { get; set; } = TaskStatusFilter.GetDefinitions();
         public ReadOnlyObservableCollection<TaskStatusFilter> LastOpenedStatusFilters { get; set; } = TaskStatusFilter.GetDefinitions();
         public ReadOnlyObservableCollection<TaskStatusFilter> RoadmapStatusFilters { get; set; } = TaskStatusFilter.GetDefinitions();
+        [AlsoNotifyFor(nameof(CanToggleDetails))]
         public bool DetailsAreOpen { get; set; }
+        public bool CanToggleDetails => !IsShowingSavedView || DetailsAreOpen;
         public long TitleFocusRequestVersion { get; private set; }
 
         public DateFilter CompletedDateFilter { get; set; } = new();

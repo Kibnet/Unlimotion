@@ -1,114 +1,126 @@
 using System;
 using System.Diagnostics;
+using System.ComponentModel;
+using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Styling;
-using L10n = Unlimotion.ViewModel.Localization.Localization;
+using Avalonia.VisualTree;
+using Unlimotion.ViewModel;
 
 namespace Unlimotion.Views;
 
-internal sealed class StartupTaskList : Border
+// A read-only data source for the selected tab. No second application shell or writable task models.
+internal sealed class StartupTaskList : TreeView
 {
-    private const int RowHeight = 42;
-    private readonly ScrollViewer list = new();
-    private readonly Border card = new();
+    protected override Type StyleKeyOverride => typeof(TreeView);
+    private readonly MainWindowViewModel vm;
     internal SavedTaskView View { get; }
     internal SavedTaskRow? Selection { get; private set; }
-    internal bool Details => card.IsVisible;
-    internal SavedTaskRow Anchor => View.Rows[Math.Clamp((int)(list.Offset.Y / RowHeight), 0, View.Rows.Length - 1)];
+    internal bool Details => vm.DetailsAreOpen && Selection != null;
+    internal Border Card { get; } = new() { Classes = { "CurrentTaskCard" } };
 
-    internal StartupTaskList(SavedTaskView view, Action openSettings)
+    internal SavedTaskRow Anchor => GetRealizedContainers().OfType<TreeViewItem>()
+        .Where(c => c.DataContext is SavedTaskRow && c.TranslatePoint(default, this)?.Y >= -12)
+        .OrderBy(c => c.TranslatePoint(default, this)?.Y).FirstOrDefault()?.DataContext as SavedTaskRow
+        ?? View.Rows[0];
+
+    internal StartupTaskList(SavedTaskView view, MainWindowViewModel vm)
     {
         View = view;
-        Selection = view.Selection;
-        // Android can resolve the system theme only after the control joins the visual tree.
-        ActualThemeVariantChanged += (_, _) => UpdateBackground();
-        UpdateBackground();
-        var body = new Grid { RowDefinitions = new RowDefinitions("64,*") };
-        var settings = new Button { Content = L10n.Get("Settings"), VerticalAlignment = VerticalAlignment.Center };
-        settings.Click += (_, _) => openSettings();
-        var header = new DockPanel { Margin = new Thickness(12, 0) };
-        DockPanel.SetDock(settings, Dock.Right);
-        header.Children.Add(settings);
-        header.Children.Add(new StackPanel
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Children =
-            {
-                new TextBlock { Text = L10n.Get(view.Tab) + "  " + view.Search, FontSize = 17,
-                    FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
-                new TextBlock { Text = L10n.Get("CheckingCachedTasks"), FontSize = 12, Opacity = 0.75 }
-            }
-        });
-        body.Children.Add(header);
-        var rows = new StackPanel();
-        foreach (var row in view.Rows)
-        {
-            var content = new DockPanel();
-            content.Children.Add(new TaskStatusIcon { Status = row.Status, Width = 18, Height = 18,
-                Margin = new Thickness(0, 0, 10, 0) });
-            content.Children.Add(new TextBlock { Text = row.Title, TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center });
-            var button = new Button
-            {
-                Content = content, Height = RowHeight, HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(12 + Math.Min(row.Ancestors.Length, 8) * 12, 0, 12, 0),
-                Background = row.Id == Selection?.Id ? new SolidColorBrush(Color.FromArgb(42, 48, 132, 220)) : Brushes.Transparent
-            };
-            AutomationProperties.SetAutomationId(button, "StartupRow" + rows.Children.Count);
-            button.Click += (_, _) => Open(row);
-            rows.Children.Add(button);
-        }
-        list.Content = rows;
-        Grid.SetRow(list, 1);
-        body.Children.Add(list);
-        card.IsVisible = false;
-        Grid.SetRow(card, 1);
-        body.Children.Add(card);
-        Child = body;
+        this.vm = vm;
+        Selection = view.Selection is { } saved
+            ? view.Rows.FirstOrDefault(row => row.Id == saved.Id && row.Ancestors.SequenceEqual(saved.Ancestors)) ?? saved
+            : null;
+        AutomationProperties.SetAutomationId(this, "CachedTaskRows");
+        ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel { CacheLength = 0 });
+        ItemTemplate = new FuncDataTemplate<SavedTaskRow>((row, _) => row == null ? null : Row(row));
+        AutoScrollToSelectedItem = false;
+        ItemsSource = view.Rows;
+        if (Selection != null && view.Rows.Contains(Selection)) SelectedItem = Selection;
+        if (vm.Search is INotifyPropertyChanged search) search.PropertyChanged += SearchChanged;
         if (view.Details && Selection != null) Open(Selection);
+        else vm.DetailsAreOpen = false;
     }
 
-    private void UpdateBackground()
+    internal void StopObservingSearch()
     {
-        Background = ActualThemeVariant == ThemeVariant.Dark ? Brushes.Black : Brushes.White;
-        card.Background = Background;
+        if (vm.Search is INotifyPropertyChanged search) search.PropertyChanged -= SearchChanged;
+    }
+
+    private void SearchChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is not (nameof(SearchDefinition.SearchText) or nameof(SearchDefinition.IsFuzzySearch))) return;
+        // The snapshot only contains the visible page. The live search covers the entire repository.
+        var matches = SearchDefinition.CreateMatcher(vm.Search.SearchText, vm.Search.IsFuzzySearch);
+        ItemsSource = matches == null || vm.Search.SearchText == View.Search
+            ? View.Rows
+            : View.Rows.Where(row => matches($"{row.Title} {row.Description} {row.Id}")).ToArray();
+    }
+
+    private Button Row(SavedTaskRow row)
+    {
+        var line = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            Margin = new Thickness(Math.Min(row.Ancestors.Length, 8) * 16, 0, 0, 0) };
+        line.Children.Add(new TaskStatusIcon { Status = row.Status, Width = 20, Height = 20,
+            Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
+        var title = new EmojiTextBlock { EmojiText = row.Title, TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(title, 1);
+        line.Children.Add(title);
+        var remove = new PathIcon { Classes = { "RemoveButtonIcon" }, IsEnabled = false,
+            Margin = new Thickness(8), Opacity = 0.4 };
+        Grid.SetColumn(remove, 2);
+        line.Children.Add(remove);
+        var button = new Button
+        {
+            Content = line, MinHeight = 28, Padding = default, BorderThickness = default,
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Background = Brushes.Transparent
+        };
+        AutomationProperties.SetAutomationId(button, "StartupRow" + Array.IndexOf(View.Rows, row));
+        button.Click += (_, _) => Open(row);
+        return button;
     }
 
     private void Open(SavedTaskRow row)
     {
         Selection = row;
-        var close = new Button { Content = L10n.Get("Close") };
-        close.Click += (_, _) => TryBack();
-        card.Child = new ScrollViewer
+        SelectedItem = row;
+        var title = new TextBox { Classes = { "CurrentTaskTitleEditor", "BorderlessTextBoxChrome" },
+            IsReadOnly = true, Text = row.Title, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(title, 1);
+        var header = new Grid { Classes = { "TaskCardHeader" }, ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            Children = { new TaskStatusIcon { Status = row.Status, Width = 20, Height = 20,
+                Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center }, title } };
+        Card.Child = new ScrollViewer
         {
             Content = new StackPanel
             {
-                Margin = new Thickness(14), Spacing = 12,
+                Classes = { "CurrentTaskCardContent" },
                 Children =
                 {
-                    close,
-                    new TextBlock { Text = row.Title, FontSize = 19, FontWeight = FontWeight.SemiBold,
-                        TextWrapping = TextWrapping.Wrap },
-                    new TextBlock { Text = row.Id, FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap },
-                    new TextBlock { Text = row.Description, TextWrapping = TextWrapping.Wrap }
+                    header,
+                    new TextBlock { Classes = { "TaskHeaderIdMeta" }, Text = row.Id, TextWrapping = TextWrapping.Wrap },
+                    new Border { Classes = { "TaskCardSection" }, Child = new TextBox
+                    {
+                        Classes = { "TaskDescriptionEditor" }, IsReadOnly = true, Text = row.Description,
+                        TextWrapping = TextWrapping.Wrap, AcceptsReturn = true
+                    }}
                 }
             }
         };
-        card.IsVisible = true;
-        list.IsHitTestVisible = false;
+        vm.DetailsAreOpen = true;
         Console.WriteLine($"Unlimotion301 preview-card ticks={Stopwatch.GetTimestamp()}");
     }
 
     internal bool TryBack()
     {
-        if (!Details) return false;
-        card.IsVisible = false;
-        list.IsHitTestVisible = true;
+        if (!Details || vm.IsSettingsOpen || vm.IsSettingsDialogOpen) return false;
+        vm.DetailsAreOpen = false;
         return true;
     }
 }
