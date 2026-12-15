@@ -1931,7 +1931,7 @@
                     <!--Roadmap-->
                     <TabItem Header="{DynamicResource Roadmap}" IsSelected="{Binding GraphMode, Mode=OneWayToSource}"
                              AutomationProperties.AutomationId="RoadmapTabItem">
-                        <Grid DataContext="{Binding Graph}" AttachedToVisualTree="RoadmapHost_OnAttachedToVisualTree"/>
+                        <Grid x:Name="RoadmapHost" DataContext="{Binding Graph}" AttachedToVisualTree="RoadmapHost_OnAttachedToVisualTree"/>
                     </TabItem>
                 </TabControl>
                 <Button x:Name="MainTabsOverflowButton"

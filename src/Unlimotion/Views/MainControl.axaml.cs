@@ -716,13 +716,24 @@ namespace Unlimotion.Views
 
         private void RoadmapHost_OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
         {
-            if (sender is Grid { Children.Count: 0 } host) host.Children.Add(new GraphControl());
+            EnsureRoadmapGraph(sender as Grid);
+        }
+
+        private static void EnsureRoadmapGraph(Grid? host)
+        {
+            if (host is { Children.Count: 0 }) host.Children.Add(new GraphControl());
         }
 
         private void MainTabs_OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
         {
             if (ReferenceEquals(sender, e.Source))
             {
+                if (sender is TabControl { SelectedItem: TabItem { Content: Grid host } } &&
+                    ReferenceEquals(host, RoadmapHost))
+                {
+                    EnsureRoadmapGraph(host);
+                }
+
                 QueueMainTabsOverflowUpdate();
                 QueueFilterToolbarLayoutUpdate();
             }
