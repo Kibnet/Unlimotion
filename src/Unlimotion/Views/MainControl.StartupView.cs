@@ -13,6 +13,8 @@ namespace Unlimotion.Views;
 
 public partial class MainControl
 {
+    private double? _savedTabWidth;
+
     private SavedTabLayout? CaptureTabLayout()
     {
         if (MainNavigationSplitView.IsPaneOpen || MainTabsHost.Bounds.Width <= 0) return null;
@@ -31,6 +33,7 @@ public partial class MainControl
         // folding, font changes and localization using the current viewport.
         for (var i = 0; i < tabs.Length; i++)
             tabs[i].IsVisible = visible[i];
+        _savedTabWidth = layout.Width;
         ApplyMainTabsHostWidth(layout.Width);
         ApplyMainTabsWidth(layout.Width);
         MainTabsOverflowButton.Margin = new Thickness(layout.MenuLeft, 0, 0, 0);
@@ -132,6 +135,7 @@ public partial class MainControl
             foreach (var tab in MainTabs.Items.OfType<TabItem>()) tab.IsEnabled = tab.IsSelected;
             MainTabsOverflowButton.IsEnabled = false;
             Grid.SetRow(preview, Grid.GetRow(tree));
+            EnsureTaskFilters(grid);
             ApplySavedTabLayout(view.Layout, grid, index);
             grid.Children.Add(preview);
             tree.IsVisible = false;
@@ -153,6 +157,8 @@ public partial class MainControl
         TaskDetailsPanelRoot.Children.Remove(preview.Card);
         foreach (var tab in MainTabs.Items.OfType<TabItem>()) tab.IsEnabled = true;
         MainTabsOverflowButton.IsEnabled = true;
+        _savedTabWidth = null;
+        QueueMainTabsOverflowUpdate();
         vm.IsShowingSavedView = false;
         if (vm.CurrentTaskItem == null) vm.DetailsAreOpen = false;
     }

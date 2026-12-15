@@ -973,74 +973,78 @@
                     <!--All Tasks-->
                     <TabItem Header="{DynamicResource AllTasks}" IsSelected= "{Binding AllTasksMode, Mode=OneWayToSource}"
                              AutomationProperties.AutomationId="AllTasksTabItem">
-                        <Grid RowDefinitions= "Auto,*">
-                            <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
-                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
-                                    <views:EmojiFilterMultiSelectSearchBox Filters="{Binding EmojiFilters}"
-                                                                           Watermark="{DynamicResource EmojiFilterSearchWatermark}"
-                                                                           NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
-                                                                           SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
-                                                                           SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
-                                                                           SummaryAutomationId="IncludeEmojiFilterSummaryBox"
-                                                                           SearchAutomationId="IncludeEmojiFilterSearchBox"
-                                                                           DropDownAutomationId="IncludeEmojiFilterDropDown"
-                                                                           ListAutomationId="IncludeEmojiFilterList"
-                                                                           NoMatchesAutomationId="IncludeEmojiFilterNoMatches"/>
-                                    <views:EmojiFilterMultiSelectSearchBox Filters="{Binding EmojiExcludeFilters}"
-                                                                           Watermark="{DynamicResource EmojiExcludeFilterSearchWatermark}"
-                                                                           NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
-                                                                           IsExclude="True"
-                                                                           SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
-                                                                           SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
-                                                                           SummaryAutomationId="ExcludeEmojiFilterSummaryBox"
-                                                                           SearchAutomationId="ExcludeEmojiFilterSearchBox"
-                                                                           DropDownAutomationId="ExcludeEmojiFilterDropDown"
-                                                                           ListAutomationId="ExcludeEmojiFilterList"
-                                                                           NoMatchesAutomationId="ExcludeEmojiFilterNoMatches"/>
-                                    <DropDownButton Classes="FilterToolbarFiltersButton"
-                                                    ToolTip.Tip="{DynamicResource Filters}"
-                                                    AutomationProperties.Name="{DynamicResource Filters}"
-                                                    Margin="0"
-                                                    AutomationProperties.AutomationId="AllTasksFiltersButton">
-                                        <PathIcon Classes="FilterToolbarFiltersIcon" Width="15" Height="15" Data="M3,5 L21,5 L21,7 L3,7 Z M7,11 L17,11 L17,13 L7,13 Z M10,17 L14,17 L14,19 L10,19 Z"/>
-                                        <DropDownButton.Flyout>
-                                            <Flyout Placement="BottomEdgeAlignedLeft">
-                                                <Border Classes="FilterOverflowPanel"
-                                                        MinWidth="0"
-                                                        MaxWidth="360"
-                                                        AutomationProperties.AutomationId="AllTasksFilterPanel">
-                                                    <ScrollViewer Classes="FilterPanelScrollViewer">
-                                                        <StackPanel Spacing="10">
-                                                            <StackPanel>
-                                                                <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterSort}"/>
-                                                                <ComboBox ItemsSource="{Binding SortDefinitions}" SelectedItem="{Binding CurrentSortDefinition}" MinWidth="220"/>
-                                                            </StackPanel>
-                                                            <StackPanel>
-                                                                <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterState}"/>
-                                                                <WrapPanel>
-                                                                    <ComboBox ItemsSource="{Binding StatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="AllTasksStatusFilterComboBox"/>
-                                                                </WrapPanel>
-                                                            </StackPanel>
-                                                            <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[0]}"/>
-                                                            <Button Classes="FilterPanelResetButton"
-                                                                    ToolTip.Tip="{DynamicResource ResetFilters}"
-                                                                    AutomationProperties.Name="{DynamicResource ResetFilters}"
-                                                                    Command="{Binding ResetTaskFiltersCommand}"
-                                                                    AutomationProperties.AutomationId="AllTasksResetFiltersButton">
-                                                                <StackPanel Orientation="Horizontal">
-                                                                    <PathIcon Classes="FilterPanelResetIcon" Width="16" Height="16" Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.82,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
-                                                                    <TextBlock Text="{DynamicResource ResetFilters}" VerticalAlignment="Center"/>
+                        <Grid RowDefinitions= "Auto,*" AttachedToVisualTree="TaskTab_OnAttachedToVisualTree">
+                            <Grid.Resources>
+                                <DataTemplate x:Key="TaskFilterToolbar" x:DataType="viewModel:MainWindowViewModel">
+                                    <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
+                                        <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
+                                            <views:EmojiFilterMultiSelectSearchBox Filters="{Binding EmojiFilters}"
+                                                                                   Watermark="{DynamicResource EmojiFilterSearchWatermark}"
+                                                                                   NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
+                                                                                   SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
+                                                                                   SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
+                                                                                   SummaryAutomationId="IncludeEmojiFilterSummaryBox"
+                                                                                   SearchAutomationId="IncludeEmojiFilterSearchBox"
+                                                                                   DropDownAutomationId="IncludeEmojiFilterDropDown"
+                                                                                   ListAutomationId="IncludeEmojiFilterList"
+                                                                                   NoMatchesAutomationId="IncludeEmojiFilterNoMatches"/>
+                                            <views:EmojiFilterMultiSelectSearchBox Filters="{Binding EmojiExcludeFilters}"
+                                                                                   Watermark="{DynamicResource EmojiExcludeFilterSearchWatermark}"
+                                                                                   NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
+                                                                                   IsExclude="True"
+                                                                                   SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
+                                                                                   SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
+                                                                                   SummaryAutomationId="ExcludeEmojiFilterSummaryBox"
+                                                                                   SearchAutomationId="ExcludeEmojiFilterSearchBox"
+                                                                                   DropDownAutomationId="ExcludeEmojiFilterDropDown"
+                                                                                   ListAutomationId="ExcludeEmojiFilterList"
+                                                                                   NoMatchesAutomationId="ExcludeEmojiFilterNoMatches"/>
+                                            <DropDownButton Classes="FilterToolbarFiltersButton"
+                                                            ToolTip.Tip="{DynamicResource Filters}"
+                                                            AutomationProperties.Name="{DynamicResource Filters}"
+                                                            Margin="0"
+                                                            AutomationProperties.AutomationId="AllTasksFiltersButton">
+                                                <PathIcon Classes="FilterToolbarFiltersIcon" Width="15" Height="15" Data="M3,5 L21,5 L21,7 L3,7 Z M7,11 L17,11 L17,13 L7,13 Z M10,17 L14,17 L14,19 L10,19 Z"/>
+                                                <DropDownButton.Flyout>
+                                                    <Flyout Placement="BottomEdgeAlignedLeft">
+                                                        <Border Classes="FilterOverflowPanel"
+                                                                MinWidth="0"
+                                                                MaxWidth="360"
+                                                                AutomationProperties.AutomationId="AllTasksFilterPanel">
+                                                            <ScrollViewer Classes="FilterPanelScrollViewer">
+                                                                <StackPanel Spacing="10">
+                                                                    <StackPanel>
+                                                                        <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterSort}"/>
+                                                                        <ComboBox ItemsSource="{Binding SortDefinitions}" SelectedItem="{Binding CurrentSortDefinition}" MinWidth="220"/>
+                                                                    </StackPanel>
+                                                                    <StackPanel>
+                                                                        <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterState}"/>
+                                                                        <WrapPanel>
+                                                                            <ComboBox ItemsSource="{Binding StatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="AllTasksStatusFilterComboBox"/>
+                                                                        </WrapPanel>
+                                                                    </StackPanel>
+                                                                    <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[0]}"/>
+                                                                    <Button Classes="FilterPanelResetButton"
+                                                                            ToolTip.Tip="{DynamicResource ResetFilters}"
+                                                                            AutomationProperties.Name="{DynamicResource ResetFilters}"
+                                                                            Command="{Binding ResetTaskFiltersCommand}"
+                                                                            AutomationProperties.AutomationId="AllTasksResetFiltersButton">
+                                                                        <StackPanel Orientation="Horizontal">
+                                                                            <PathIcon Classes="FilterPanelResetIcon" Width="16" Height="16" Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.82,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
+                                                                            <TextBlock Text="{DynamicResource ResetFilters}" VerticalAlignment="Center"/>
+                                                                        </StackPanel>
+                                                                    </Button>
                                                                 </StackPanel>
-                                                            </Button>
-                                                        </StackPanel>
-                                                    </ScrollViewer>
-                                                </Border>
-                                            </Flyout>
-                                        </DropDownButton.Flyout>
-                                    </DropDownButton>
-                                </WrapPanel>
-                                <searchControl:SearchBar Grid.Column="1" Classes="FilterToolbarSearch" DataContext="{Binding Search}"/>
-                            </Grid>
+                                                            </ScrollViewer>
+                                                        </Border>
+                                                    </Flyout>
+                                                </DropDownButton.Flyout>
+                                            </DropDownButton>
+                                        </WrapPanel>
+                                        <searchControl:SearchBar Grid.Column="1" Classes="FilterToolbarSearch" DataContext="{Binding Search}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </Grid.Resources>
                             <TreeView Grid.Row= "1" AutoScrollToSelectedItem= "True"
                                       ItemsSource="{Binding CurrentAllTasksItems}"
                                       SelectedItem="{Binding CurrentAllTasksItem}"
@@ -1061,89 +1065,93 @@
                     <!--Last Created-->
                     <TabItem Header="{DynamicResource LastCreated}" IsSelected="{Binding LastCreatedMode, Mode=OneWayToSource}"
                              AutomationProperties.AutomationId="LastCreatedTabItem">
-                        <Grid RowDefinitions="Auto,*">
-                            <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
-                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
-                                    <views:EmojiFilterMultiSelectSearchBox Filters="{Binding LastCreatedEmoji.IncludeFilters}"
-                                                                           Watermark="{DynamicResource EmojiFilterSearchWatermark}"
-                                                                           NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
-                                                                           SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
-                                                                           SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
-                                                                           SummaryAutomationId="IncludeEmojiFilterSummaryBox"
-                                                                           SearchAutomationId="IncludeEmojiFilterSearchBox"
-                                                                           DropDownAutomationId="IncludeEmojiFilterDropDown"
-                                                                           ListAutomationId="IncludeEmojiFilterList"
-                                                                           NoMatchesAutomationId="IncludeEmojiFilterNoMatches"/>
-                                    <views:EmojiFilterMultiSelectSearchBox Filters="{Binding LastCreatedEmoji.ExcludeFilters}"
-                                                                           Watermark="{DynamicResource EmojiExcludeFilterSearchWatermark}"
-                                                                           NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
-                                                                           IsExclude="True"
-                                                                           SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
-                                                                           SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
-                                                                           SummaryAutomationId="ExcludeEmojiFilterSummaryBox"
-                                                                           SearchAutomationId="ExcludeEmojiFilterSearchBox"
-                                                                           DropDownAutomationId="ExcludeEmojiFilterDropDown"
-                                                                           ListAutomationId="ExcludeEmojiFilterList"
-                                                                           NoMatchesAutomationId="ExcludeEmojiFilterNoMatches"/>
-                                    <DropDownButton Classes="FilterToolbarFiltersButton"
-                                                    ToolTip.Tip="{DynamicResource Filters}"
-                                                    AutomationProperties.Name="{DynamicResource Filters}"
-                                                    Margin="0"
-                                                    AutomationProperties.AutomationId="LastCreatedFiltersButton">
-                                        <PathIcon Classes="FilterToolbarFiltersIcon" Width="15" Height="15" Data="M3,5 L21,5 L21,7 L3,7 Z M7,11 L17,11 L17,13 L7,13 Z M10,17 L14,17 L14,19 L10,19 Z"/>
-                                        <DropDownButton.Flyout>
-                                            <Flyout Placement="BottomEdgeAlignedLeft">
-                                                <Border Classes="FilterOverflowPanel"
-                                                        MinWidth="0"
-                                                        MaxWidth="360"
-                                                        AutomationProperties.AutomationId="LastCreatedFilterPanel">
-                                                    <ScrollViewer Classes="FilterPanelScrollViewer">
-                                                    <StackPanel Spacing="10">
-                                                        <StackPanel>
-                                                            <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterDate}"/>
-                                                            <WrapPanel>
-                                                                <CheckBox Content="{DynamicResource CustomPeriod}" IsChecked="{Binding LastCreatedDateFilter.IsCustom}" Margin="0,0,12,6" VerticalAlignment="Center"/>
-                                                                <ComboBox IsVisible="{Binding !LastCreatedDateFilter.IsCustom}" ItemsSource="{Binding DateFilterDefinitions}" SelectedItem="{Binding LastCreatedDateFilter.CurrentOption}" VerticalAlignment="Center" Margin="0,0,8,6" />
-                                                            </WrapPanel>
-                                                            <WrapPanel IsVisible="{Binding LastCreatedDateFilter.IsCustom}">
-                                                                <Label Content="{DynamicResource From}" Margin="0,0,6,6" VerticalAlignment="Center"/>
-                                                                <CalendarDatePicker Margin="0,0,8,6"
-                                                                                    SelectedDate="{Binding LastCreatedDateFilter.From}"
-                                                                                    IsTodayHighlighted="True"
-                                                                                    DisplayDate="{Binding LastCreatedDateFilter.From, Converter={converters:DayOrTodayValueConverter}}"/>
-                                                                <Label Content="{DynamicResource To}" Margin="0,0,6,6" VerticalAlignment="Center"/>
-                                                                <CalendarDatePicker Margin="0,0,8,6"
-                                                                                    SelectedDate="{Binding LastCreatedDateFilter.To}"
-                                                                                    IsTodayHighlighted="True"
-                                                                                    DisplayDate="{Binding LastCreatedDateFilter.To, Converter={converters:DayOrTodayValueConverter}}"/>
-                                                            </WrapPanel>
-                                                        </StackPanel>
-                                                        <StackPanel>
-                                                            <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterState}"/>
-                                                            <WrapPanel>
-                                                                <ComboBox ItemsSource="{Binding LastCreatedStatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="LastCreatedStatusFilterComboBox"/>
-                                                            </WrapPanel>
-                                                        </StackPanel>
-                                                        <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[1]}"/>
-                                                        <Button Classes="FilterPanelResetButton"
-                                                                ToolTip.Tip="{DynamicResource ResetFilters}"
-                                                                AutomationProperties.Name="{DynamicResource ResetFilters}"
-                                                                Command="{Binding ResetTaskFiltersCommand}"
-                                                                AutomationProperties.AutomationId="LastCreatedResetFiltersButton">
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <PathIcon Classes="FilterPanelResetIcon" Width="16" Height="16" Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.82,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
-                                                                <TextBlock Text="{DynamicResource ResetFilters}" VerticalAlignment="Center"/>
+                        <Grid RowDefinitions="Auto,*" AttachedToVisualTree="TaskTab_OnAttachedToVisualTree">
+                            <Grid.Resources>
+                                <DataTemplate x:Key="TaskFilterToolbar" x:DataType="viewModel:MainWindowViewModel">
+                                    <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
+                                        <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
+                                            <views:EmojiFilterMultiSelectSearchBox Filters="{Binding LastCreatedEmoji.IncludeFilters}"
+                                                                                   Watermark="{DynamicResource EmojiFilterSearchWatermark}"
+                                                                                   NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
+                                                                                   SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
+                                                                                   SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
+                                                                                   SummaryAutomationId="IncludeEmojiFilterSummaryBox"
+                                                                                   SearchAutomationId="IncludeEmojiFilterSearchBox"
+                                                                                   DropDownAutomationId="IncludeEmojiFilterDropDown"
+                                                                                   ListAutomationId="IncludeEmojiFilterList"
+                                                                                   NoMatchesAutomationId="IncludeEmojiFilterNoMatches"/>
+                                            <views:EmojiFilterMultiSelectSearchBox Filters="{Binding LastCreatedEmoji.ExcludeFilters}"
+                                                                                   Watermark="{DynamicResource EmojiExcludeFilterSearchWatermark}"
+                                                                                   NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
+                                                                                   IsExclude="True"
+                                                                                   SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
+                                                                                   SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
+                                                                                   SummaryAutomationId="ExcludeEmojiFilterSummaryBox"
+                                                                                   SearchAutomationId="ExcludeEmojiFilterSearchBox"
+                                                                                   DropDownAutomationId="ExcludeEmojiFilterDropDown"
+                                                                                   ListAutomationId="ExcludeEmojiFilterList"
+                                                                                   NoMatchesAutomationId="ExcludeEmojiFilterNoMatches"/>
+                                            <DropDownButton Classes="FilterToolbarFiltersButton"
+                                                            ToolTip.Tip="{DynamicResource Filters}"
+                                                            AutomationProperties.Name="{DynamicResource Filters}"
+                                                            Margin="0"
+                                                            AutomationProperties.AutomationId="LastCreatedFiltersButton">
+                                                <PathIcon Classes="FilterToolbarFiltersIcon" Width="15" Height="15" Data="M3,5 L21,5 L21,7 L3,7 Z M7,11 L17,11 L17,13 L7,13 Z M10,17 L14,17 L14,19 L10,19 Z"/>
+                                                <DropDownButton.Flyout>
+                                                    <Flyout Placement="BottomEdgeAlignedLeft">
+                                                        <Border Classes="FilterOverflowPanel"
+                                                                MinWidth="0"
+                                                                MaxWidth="360"
+                                                                AutomationProperties.AutomationId="LastCreatedFilterPanel">
+                                                            <ScrollViewer Classes="FilterPanelScrollViewer">
+                                                            <StackPanel Spacing="10">
+                                                                <StackPanel>
+                                                                    <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterDate}"/>
+                                                                    <WrapPanel>
+                                                                        <CheckBox Content="{DynamicResource CustomPeriod}" IsChecked="{Binding LastCreatedDateFilter.IsCustom}" Margin="0,0,12,6" VerticalAlignment="Center"/>
+                                                                        <ComboBox IsVisible="{Binding !LastCreatedDateFilter.IsCustom}" ItemsSource="{Binding DateFilterDefinitions}" SelectedItem="{Binding LastCreatedDateFilter.CurrentOption}" VerticalAlignment="Center" Margin="0,0,8,6" />
+                                                                    </WrapPanel>
+                                                                    <WrapPanel IsVisible="{Binding LastCreatedDateFilter.IsCustom}">
+                                                                        <Label Content="{DynamicResource From}" Margin="0,0,6,6" VerticalAlignment="Center"/>
+                                                                        <CalendarDatePicker Margin="0,0,8,6"
+                                                                                            SelectedDate="{Binding LastCreatedDateFilter.From}"
+                                                                                            IsTodayHighlighted="True"
+                                                                                            DisplayDate="{Binding LastCreatedDateFilter.From, Converter={converters:DayOrTodayValueConverter}}"/>
+                                                                        <Label Content="{DynamicResource To}" Margin="0,0,6,6" VerticalAlignment="Center"/>
+                                                                        <CalendarDatePicker Margin="0,0,8,6"
+                                                                                            SelectedDate="{Binding LastCreatedDateFilter.To}"
+                                                                                            IsTodayHighlighted="True"
+                                                                                            DisplayDate="{Binding LastCreatedDateFilter.To, Converter={converters:DayOrTodayValueConverter}}"/>
+                                                                    </WrapPanel>
+                                                                </StackPanel>
+                                                                <StackPanel>
+                                                                    <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterState}"/>
+                                                                    <WrapPanel>
+                                                                        <ComboBox ItemsSource="{Binding LastCreatedStatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="LastCreatedStatusFilterComboBox"/>
+                                                                    </WrapPanel>
+                                                                </StackPanel>
+                                                                <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[1]}"/>
+                                                                <Button Classes="FilterPanelResetButton"
+                                                                        ToolTip.Tip="{DynamicResource ResetFilters}"
+                                                                        AutomationProperties.Name="{DynamicResource ResetFilters}"
+                                                                        Command="{Binding ResetTaskFiltersCommand}"
+                                                                        AutomationProperties.AutomationId="LastCreatedResetFiltersButton">
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <PathIcon Classes="FilterPanelResetIcon" Width="16" Height="16" Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.82,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
+                                                                        <TextBlock Text="{DynamicResource ResetFilters}" VerticalAlignment="Center"/>
+                                                                    </StackPanel>
+                                                                </Button>
                                                             </StackPanel>
-                                                        </Button>
-                                                    </StackPanel>
-                                                    </ScrollViewer>
-                                                </Border>
-                                            </Flyout>
-                                        </DropDownButton.Flyout>
-                                    </DropDownButton>
-                                </WrapPanel>
-                                <searchControl:SearchBar Grid.Column="1" Classes="FilterToolbarSearch" DataContext="{Binding Search}"/>
-                            </Grid>
+                                                            </ScrollViewer>
+                                                        </Border>
+                                                    </Flyout>
+                                                </DropDownButton.Flyout>
+                                            </DropDownButton>
+                                        </WrapPanel>
+                                        <searchControl:SearchBar Grid.Column="1" Classes="FilterToolbarSearch" DataContext="{Binding Search}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </Grid.Resources>
                             <TreeView Grid.Row="1" AutoScrollToSelectedItem="True"
                                       ItemsSource="{Binding LastCreatedItems}"
                                       SelectedItem="{Binding CurrentLastCreated}"
@@ -1186,89 +1194,93 @@
                     <!--Last Updated-->
                     <TabItem Header="{DynamicResource LastUpdated}" IsSelected="{Binding LastUpdatedMode, Mode=OneWayToSource}"
                              AutomationProperties.AutomationId="LastUpdatedTabItem">
-                        <Grid RowDefinitions="Auto,*">
-                            <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
-                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
-                                    <views:EmojiFilterMultiSelectSearchBox Filters="{Binding LastUpdatedEmoji.IncludeFilters}"
-                                                                           Watermark="{DynamicResource EmojiFilterSearchWatermark}"
-                                                                           NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
-                                                                           SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
-                                                                           SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
-                                                                           SummaryAutomationId="IncludeEmojiFilterSummaryBox"
-                                                                           SearchAutomationId="IncludeEmojiFilterSearchBox"
-                                                                           DropDownAutomationId="IncludeEmojiFilterDropDown"
-                                                                           ListAutomationId="IncludeEmojiFilterList"
-                                                                           NoMatchesAutomationId="IncludeEmojiFilterNoMatches"/>
-                                    <views:EmojiFilterMultiSelectSearchBox Filters="{Binding LastUpdatedEmoji.ExcludeFilters}"
-                                                                           Watermark="{DynamicResource EmojiExcludeFilterSearchWatermark}"
-                                                                           NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
-                                                                           IsExclude="True"
-                                                                           SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
-                                                                           SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
-                                                                           SummaryAutomationId="ExcludeEmojiFilterSummaryBox"
-                                                                           SearchAutomationId="ExcludeEmojiFilterSearchBox"
-                                                                           DropDownAutomationId="ExcludeEmojiFilterDropDown"
-                                                                           ListAutomationId="ExcludeEmojiFilterList"
-                                                                           NoMatchesAutomationId="ExcludeEmojiFilterNoMatches"/>
-                                    <DropDownButton Classes="FilterToolbarFiltersButton"
-                                                    ToolTip.Tip="{DynamicResource Filters}"
-                                                    AutomationProperties.Name="{DynamicResource Filters}"
-                                                    Margin="0"
-                                                    AutomationProperties.AutomationId="LastUpdatedFiltersButton">
-                                        <PathIcon Classes="FilterToolbarFiltersIcon" Width="15" Height="15" Data="M3,5 L21,5 L21,7 L3,7 Z M7,11 L17,11 L17,13 L7,13 Z M10,17 L14,17 L14,19 L10,19 Z"/>
-                                        <DropDownButton.Flyout>
-                                            <Flyout Placement="BottomEdgeAlignedLeft">
-                                                <Border Classes="FilterOverflowPanel"
-                                                        MinWidth="0"
-                                                        MaxWidth="360"
-                                                        AutomationProperties.AutomationId="LastUpdatedFilterPanel">
-                                                    <ScrollViewer Classes="FilterPanelScrollViewer">
-                                                    <StackPanel Spacing="10">
-                                                        <StackPanel>
-                                                            <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterDate}"/>
-                                                            <WrapPanel>
-                                                                <CheckBox Content="{DynamicResource CustomPeriod}" IsChecked="{Binding LastUpdatedDateFilter.IsCustom}" Margin="0,0,12,6" VerticalAlignment="Center"/>
-                                                                <ComboBox IsVisible="{Binding !LastUpdatedDateFilter.IsCustom}" ItemsSource="{Binding DateFilterDefinitions}" SelectedItem="{Binding LastUpdatedDateFilter.CurrentOption}" VerticalAlignment="Center" Margin="0,0,8,6" />
-                                                            </WrapPanel>
-                                                            <WrapPanel IsVisible="{Binding LastUpdatedDateFilter.IsCustom}">
-                                                                <Label Content="{DynamicResource From}" Margin="0,0,6,6" VerticalAlignment="Center"/>
-                                                                <CalendarDatePicker Margin="0,0,8,6"
-                                                                                    SelectedDate="{Binding LastUpdatedDateFilter.From}"
-                                                                                    IsTodayHighlighted="True"
-                                                                                    DisplayDate="{Binding LastUpdatedDateFilter.From, Converter={converters:DayOrTodayValueConverter}}"/>
-                                                                <Label Content="{DynamicResource To}" Margin="0,0,6,6" VerticalAlignment="Center"/>
-                                                                <CalendarDatePicker Margin="0,0,8,6"
-                                                                                    SelectedDate="{Binding LastUpdatedDateFilter.To}"
-                                                                                    IsTodayHighlighted="True"
-                                                                                    DisplayDate="{Binding LastUpdatedDateFilter.To, Converter={converters:DayOrTodayValueConverter}}"/>
-                                                            </WrapPanel>
-                                                        </StackPanel>
-                                                        <StackPanel>
-                                                            <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterState}"/>
-                                                            <WrapPanel>
-                                                                <ComboBox ItemsSource="{Binding LastUpdatedStatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="LastUpdatedStatusFilterComboBox"/>
-                                                            </WrapPanel>
-                                                        </StackPanel>
-                                                        <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[2]}"/>
-                                                        <Button Classes="FilterPanelResetButton"
-                                                                ToolTip.Tip="{DynamicResource ResetFilters}"
-                                                                AutomationProperties.Name="{DynamicResource ResetFilters}"
-                                                                Command="{Binding ResetTaskFiltersCommand}"
-                                                                AutomationProperties.AutomationId="LastUpdatedResetFiltersButton">
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <PathIcon Classes="FilterPanelResetIcon" Width="16" Height="16" Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.82,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
-                                                                <TextBlock Text="{DynamicResource ResetFilters}" VerticalAlignment="Center"/>
+                        <Grid RowDefinitions="Auto,*" AttachedToVisualTree="TaskTab_OnAttachedToVisualTree">
+                            <Grid.Resources>
+                                <DataTemplate x:Key="TaskFilterToolbar" x:DataType="viewModel:MainWindowViewModel">
+                                    <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
+                                        <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
+                                            <views:EmojiFilterMultiSelectSearchBox Filters="{Binding LastUpdatedEmoji.IncludeFilters}"
+                                                                                   Watermark="{DynamicResource EmojiFilterSearchWatermark}"
+                                                                                   NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
+                                                                                   SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
+                                                                                   SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
+                                                                                   SummaryAutomationId="IncludeEmojiFilterSummaryBox"
+                                                                                   SearchAutomationId="IncludeEmojiFilterSearchBox"
+                                                                                   DropDownAutomationId="IncludeEmojiFilterDropDown"
+                                                                                   ListAutomationId="IncludeEmojiFilterList"
+                                                                                   NoMatchesAutomationId="IncludeEmojiFilterNoMatches"/>
+                                            <views:EmojiFilterMultiSelectSearchBox Filters="{Binding LastUpdatedEmoji.ExcludeFilters}"
+                                                                                   Watermark="{DynamicResource EmojiExcludeFilterSearchWatermark}"
+                                                                                   NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
+                                                                                   IsExclude="True"
+                                                                                   SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
+                                                                                   SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
+                                                                                   SummaryAutomationId="ExcludeEmojiFilterSummaryBox"
+                                                                                   SearchAutomationId="ExcludeEmojiFilterSearchBox"
+                                                                                   DropDownAutomationId="ExcludeEmojiFilterDropDown"
+                                                                                   ListAutomationId="ExcludeEmojiFilterList"
+                                                                                   NoMatchesAutomationId="ExcludeEmojiFilterNoMatches"/>
+                                            <DropDownButton Classes="FilterToolbarFiltersButton"
+                                                            ToolTip.Tip="{DynamicResource Filters}"
+                                                            AutomationProperties.Name="{DynamicResource Filters}"
+                                                            Margin="0"
+                                                            AutomationProperties.AutomationId="LastUpdatedFiltersButton">
+                                                <PathIcon Classes="FilterToolbarFiltersIcon" Width="15" Height="15" Data="M3,5 L21,5 L21,7 L3,7 Z M7,11 L17,11 L17,13 L7,13 Z M10,17 L14,17 L14,19 L10,19 Z"/>
+                                                <DropDownButton.Flyout>
+                                                    <Flyout Placement="BottomEdgeAlignedLeft">
+                                                        <Border Classes="FilterOverflowPanel"
+                                                                MinWidth="0"
+                                                                MaxWidth="360"
+                                                                AutomationProperties.AutomationId="LastUpdatedFilterPanel">
+                                                            <ScrollViewer Classes="FilterPanelScrollViewer">
+                                                            <StackPanel Spacing="10">
+                                                                <StackPanel>
+                                                                    <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterDate}"/>
+                                                                    <WrapPanel>
+                                                                        <CheckBox Content="{DynamicResource CustomPeriod}" IsChecked="{Binding LastUpdatedDateFilter.IsCustom}" Margin="0,0,12,6" VerticalAlignment="Center"/>
+                                                                        <ComboBox IsVisible="{Binding !LastUpdatedDateFilter.IsCustom}" ItemsSource="{Binding DateFilterDefinitions}" SelectedItem="{Binding LastUpdatedDateFilter.CurrentOption}" VerticalAlignment="Center" Margin="0,0,8,6" />
+                                                                    </WrapPanel>
+                                                                    <WrapPanel IsVisible="{Binding LastUpdatedDateFilter.IsCustom}">
+                                                                        <Label Content="{DynamicResource From}" Margin="0,0,6,6" VerticalAlignment="Center"/>
+                                                                        <CalendarDatePicker Margin="0,0,8,6"
+                                                                                            SelectedDate="{Binding LastUpdatedDateFilter.From}"
+                                                                                            IsTodayHighlighted="True"
+                                                                                            DisplayDate="{Binding LastUpdatedDateFilter.From, Converter={converters:DayOrTodayValueConverter}}"/>
+                                                                        <Label Content="{DynamicResource To}" Margin="0,0,6,6" VerticalAlignment="Center"/>
+                                                                        <CalendarDatePicker Margin="0,0,8,6"
+                                                                                            SelectedDate="{Binding LastUpdatedDateFilter.To}"
+                                                                                            IsTodayHighlighted="True"
+                                                                                            DisplayDate="{Binding LastUpdatedDateFilter.To, Converter={converters:DayOrTodayValueConverter}}"/>
+                                                                    </WrapPanel>
+                                                                </StackPanel>
+                                                                <StackPanel>
+                                                                    <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterState}"/>
+                                                                    <WrapPanel>
+                                                                        <ComboBox ItemsSource="{Binding LastUpdatedStatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="LastUpdatedStatusFilterComboBox"/>
+                                                                    </WrapPanel>
+                                                                </StackPanel>
+                                                                <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[2]}"/>
+                                                                <Button Classes="FilterPanelResetButton"
+                                                                        ToolTip.Tip="{DynamicResource ResetFilters}"
+                                                                        AutomationProperties.Name="{DynamicResource ResetFilters}"
+                                                                        Command="{Binding ResetTaskFiltersCommand}"
+                                                                        AutomationProperties.AutomationId="LastUpdatedResetFiltersButton">
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <PathIcon Classes="FilterPanelResetIcon" Width="16" Height="16" Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.82,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
+                                                                        <TextBlock Text="{DynamicResource ResetFilters}" VerticalAlignment="Center"/>
+                                                                    </StackPanel>
+                                                                </Button>
                                                             </StackPanel>
-                                                        </Button>
-                                                    </StackPanel>
-                                                    </ScrollViewer>
-                                                </Border>
-                                            </Flyout>
-                                        </DropDownButton.Flyout>
-                                    </DropDownButton>
-                                </WrapPanel>
-                                <searchControl:SearchBar Grid.Column="1" Classes="FilterToolbarSearch" DataContext="{Binding Search}"/>
-                            </Grid>
+                                                            </ScrollViewer>
+                                                        </Border>
+                                                    </Flyout>
+                                                </DropDownButton.Flyout>
+                                            </DropDownButton>
+                                        </WrapPanel>
+                                        <searchControl:SearchBar Grid.Column="1" Classes="FilterToolbarSearch" DataContext="{Binding Search}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </Grid.Resources>
                             <TreeView Grid.Row="1" AutoScrollToSelectedItem="True"
                                       ItemsSource="{Binding LastUpdatedItems}"
                                       SelectedItem="{Binding CurrentLastUpdated}"
@@ -1311,82 +1323,86 @@
                     <!--Unlocked-->
                     <TabItem Header="{DynamicResource Unlocked}" IsSelected="{Binding UnlockedMode, Mode=OneWayToSource}"
                              AutomationProperties.AutomationId="UnlockedTabItem">
-                        <Grid RowDefinitions="Auto,*">
-                            <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
-                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
-                                    <views:EmojiFilterMultiSelectSearchBox Filters="{Binding UnlockedEmoji.IncludeFilters}"
-                                                                           Watermark="{DynamicResource EmojiFilterSearchWatermark}"
-                                                                           NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
-                                                                           SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
-                                                                           SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
-                                                                           SummaryAutomationId="IncludeEmojiFilterSummaryBox"
-                                                                           SearchAutomationId="IncludeEmojiFilterSearchBox"
-                                                                           DropDownAutomationId="IncludeEmojiFilterDropDown"
-                                                                           ListAutomationId="IncludeEmojiFilterList"
-                                                                           NoMatchesAutomationId="IncludeEmojiFilterNoMatches"/>
-                                    <views:EmojiFilterMultiSelectSearchBox Filters="{Binding UnlockedEmoji.ExcludeFilters}"
-                                                                           Watermark="{DynamicResource EmojiExcludeFilterSearchWatermark}"
-                                                                           NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
-                                                                           IsExclude="True"
-                                                                           SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
-                                                                           SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
-                                                                           SummaryAutomationId="ExcludeEmojiFilterSummaryBox"
-                                                                           SearchAutomationId="ExcludeEmojiFilterSearchBox"
-                                                                           DropDownAutomationId="ExcludeEmojiFilterDropDown"
-                                                                           ListAutomationId="ExcludeEmojiFilterList"
-                                                                           NoMatchesAutomationId="ExcludeEmojiFilterNoMatches"/>
-                                    <DropDownButton Classes="FilterToolbarFiltersButton"
-                                                    ToolTip.Tip="{DynamicResource Filters}"
-                                                    AutomationProperties.Name="{DynamicResource Filters}"
-                                                    Margin="0"
-                                                    AutomationProperties.AutomationId="UnlockedFiltersButton">
-                                        <PathIcon Classes="FilterToolbarFiltersIcon" Width="15" Height="15" Data="M3,5 L21,5 L21,7 L3,7 Z M7,11 L17,11 L17,13 L7,13 Z M10,17 L14,17 L14,19 L10,19 Z"/>
-                                        <DropDownButton.Flyout>
-                                            <Flyout Placement="BottomEdgeAlignedLeft">
-                                                <Border Classes="FilterOverflowPanel"
-                                                        MinWidth="0"
-                                                        MaxWidth="360"
-                                                        AutomationProperties.AutomationId="UnlockedFilterPanel">
-                                                    <ScrollViewer Classes="FilterPanelScrollViewer">
-                                                    <StackPanel Spacing="10">
-                                                        <StackPanel>
-                                                            <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterSort}"/>
-                                                            <ComboBox ItemsSource="{Binding SortDefinitions}" SelectedItem="{Binding CurrentSortDefinitionForUnlocked}" MinWidth="220"/>
-                                                        </StackPanel>
-                                                        <StackPanel>
-                                                            <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterState}"/>
-                                                            <WrapPanel>
-                                                                <ComboBox ItemsSource="{Binding UnlockedStatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="UnlockedStatusFilterComboBox"/>
-                                                                <ComboBox ItemsSource="{Binding WantedFilterDefinitions}" SelectedItem="{Binding CurrentWantedFilter}" MinWidth="160" Margin="0,0,8,6" AutomationProperties.AutomationId="UnlockedWantedFilterComboBox"/>
-                                                            </WrapPanel>
-                                                        </StackPanel>
-                                                        <StackPanel>
-                                                            <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterTiming}"/>
-                                                            <WrapPanel>
-                                                                <ComboBox ItemsSource="{Binding UnlockedTimeFilters}" Margin="0,0,8,6" />
-                                                                <ComboBox ItemsSource="{Binding DurationFilters}" Margin="0,0,8,6" />
-                                                            </WrapPanel>
-                                                        </StackPanel>
-                                                        <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[3]}"/>
-                                                        <Button Classes="FilterPanelResetButton"
-                                                                ToolTip.Tip="{DynamicResource ResetFilters}"
-                                                                AutomationProperties.Name="{DynamicResource ResetFilters}"
-                                                                Command="{Binding ResetTaskFiltersCommand}"
-                                                                AutomationProperties.AutomationId="UnlockedResetFiltersButton">
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <PathIcon Classes="FilterPanelResetIcon" Width="16" Height="16" Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.82,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
-                                                                <TextBlock Text="{DynamicResource ResetFilters}" VerticalAlignment="Center"/>
+                        <Grid RowDefinitions="Auto,*" AttachedToVisualTree="TaskTab_OnAttachedToVisualTree">
+                            <Grid.Resources>
+                                <DataTemplate x:Key="TaskFilterToolbar" x:DataType="viewModel:MainWindowViewModel">
+                                    <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
+                                        <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
+                                            <views:EmojiFilterMultiSelectSearchBox Filters="{Binding UnlockedEmoji.IncludeFilters}"
+                                                                                   Watermark="{DynamicResource EmojiFilterSearchWatermark}"
+                                                                                   NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
+                                                                                   SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
+                                                                                   SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
+                                                                                   SummaryAutomationId="IncludeEmojiFilterSummaryBox"
+                                                                                   SearchAutomationId="IncludeEmojiFilterSearchBox"
+                                                                                   DropDownAutomationId="IncludeEmojiFilterDropDown"
+                                                                                   ListAutomationId="IncludeEmojiFilterList"
+                                                                                   NoMatchesAutomationId="IncludeEmojiFilterNoMatches"/>
+                                            <views:EmojiFilterMultiSelectSearchBox Filters="{Binding UnlockedEmoji.ExcludeFilters}"
+                                                                                   Watermark="{DynamicResource EmojiExcludeFilterSearchWatermark}"
+                                                                                   NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
+                                                                                   IsExclude="True"
+                                                                                   SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
+                                                                                   SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
+                                                                                   SummaryAutomationId="ExcludeEmojiFilterSummaryBox"
+                                                                                   SearchAutomationId="ExcludeEmojiFilterSearchBox"
+                                                                                   DropDownAutomationId="ExcludeEmojiFilterDropDown"
+                                                                                   ListAutomationId="ExcludeEmojiFilterList"
+                                                                                   NoMatchesAutomationId="ExcludeEmojiFilterNoMatches"/>
+                                            <DropDownButton Classes="FilterToolbarFiltersButton"
+                                                            ToolTip.Tip="{DynamicResource Filters}"
+                                                            AutomationProperties.Name="{DynamicResource Filters}"
+                                                            Margin="0"
+                                                            AutomationProperties.AutomationId="UnlockedFiltersButton">
+                                                <PathIcon Classes="FilterToolbarFiltersIcon" Width="15" Height="15" Data="M3,5 L21,5 L21,7 L3,7 Z M7,11 L17,11 L17,13 L7,13 Z M10,17 L14,17 L14,19 L10,19 Z"/>
+                                                <DropDownButton.Flyout>
+                                                    <Flyout Placement="BottomEdgeAlignedLeft">
+                                                        <Border Classes="FilterOverflowPanel"
+                                                                MinWidth="0"
+                                                                MaxWidth="360"
+                                                                AutomationProperties.AutomationId="UnlockedFilterPanel">
+                                                            <ScrollViewer Classes="FilterPanelScrollViewer">
+                                                            <StackPanel Spacing="10">
+                                                                <StackPanel>
+                                                                    <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterSort}"/>
+                                                                    <ComboBox ItemsSource="{Binding SortDefinitions}" SelectedItem="{Binding CurrentSortDefinitionForUnlocked}" MinWidth="220"/>
+                                                                </StackPanel>
+                                                                <StackPanel>
+                                                                    <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterState}"/>
+                                                                    <WrapPanel>
+                                                                        <ComboBox ItemsSource="{Binding UnlockedStatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="UnlockedStatusFilterComboBox"/>
+                                                                        <ComboBox ItemsSource="{Binding WantedFilterDefinitions}" SelectedItem="{Binding CurrentWantedFilter}" MinWidth="160" Margin="0,0,8,6" AutomationProperties.AutomationId="UnlockedWantedFilterComboBox"/>
+                                                                    </WrapPanel>
+                                                                </StackPanel>
+                                                                <StackPanel>
+                                                                    <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterTiming}"/>
+                                                                    <WrapPanel>
+                                                                        <ComboBox ItemsSource="{Binding UnlockedTimeFilters}" Margin="0,0,8,6" />
+                                                                        <ComboBox ItemsSource="{Binding DurationFilters}" Margin="0,0,8,6" />
+                                                                    </WrapPanel>
+                                                                </StackPanel>
+                                                                <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[3]}"/>
+                                                                <Button Classes="FilterPanelResetButton"
+                                                                        ToolTip.Tip="{DynamicResource ResetFilters}"
+                                                                        AutomationProperties.Name="{DynamicResource ResetFilters}"
+                                                                        Command="{Binding ResetTaskFiltersCommand}"
+                                                                        AutomationProperties.AutomationId="UnlockedResetFiltersButton">
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <PathIcon Classes="FilterPanelResetIcon" Width="16" Height="16" Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.82,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
+                                                                        <TextBlock Text="{DynamicResource ResetFilters}" VerticalAlignment="Center"/>
+                                                                    </StackPanel>
+                                                                </Button>
                                                             </StackPanel>
-                                                        </Button>
-                                                    </StackPanel>
-                                                    </ScrollViewer>
-                                                </Border>
-                                            </Flyout>
-                                        </DropDownButton.Flyout>
-                                    </DropDownButton>
-                                </WrapPanel>
-                                <searchControl:SearchBar Grid.Column="1" Classes="FilterToolbarSearch" DataContext="{Binding Search}"/>
-                            </Grid>
+                                                            </ScrollViewer>
+                                                        </Border>
+                                                    </Flyout>
+                                                </DropDownButton.Flyout>
+                                            </DropDownButton>
+                                        </WrapPanel>
+                                        <searchControl:SearchBar Grid.Column="1" Classes="FilterToolbarSearch" DataContext="{Binding Search}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </Grid.Resources>
                             <TreeView Grid.Row="1" AutoScrollToSelectedItem="True"
                                       ItemsSource="{Binding UnlockedItems}"
                                       SelectedItem="{Binding CurrentUnlockedItem}"
@@ -1428,70 +1444,74 @@
                     <!--In Progress-->
                     <TabItem Header="{DynamicResource InProgress}" IsSelected="{Binding InProgressMode, Mode=OneWayToSource}"
                              AutomationProperties.AutomationId="InProgressTabItem">
-                        <Grid RowDefinitions="Auto,*">
-                            <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
-                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
-                                    <views:EmojiFilterMultiSelectSearchBox Filters="{Binding InProgressEmoji.IncludeFilters}"
-                                                                           Watermark="{DynamicResource EmojiFilterSearchWatermark}"
-                                                                           NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
-                                                                           SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
-                                                                           SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
-                                                                           SummaryAutomationId="IncludeEmojiFilterSummaryBox"
-                                                                           SearchAutomationId="IncludeEmojiFilterSearchBox"
-                                                                           DropDownAutomationId="IncludeEmojiFilterDropDown"
-                                                                           ListAutomationId="IncludeEmojiFilterList"
-                                                                           NoMatchesAutomationId="IncludeEmojiFilterNoMatches"/>
-                                    <views:EmojiFilterMultiSelectSearchBox Filters="{Binding InProgressEmoji.ExcludeFilters}"
-                                                                           Watermark="{DynamicResource EmojiExcludeFilterSearchWatermark}"
-                                                                           NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
-                                                                           IsExclude="True"
-                                                                           SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
-                                                                           SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
-                                                                           SummaryAutomationId="ExcludeEmojiFilterSummaryBox"
-                                                                           SearchAutomationId="ExcludeEmojiFilterSearchBox"
-                                                                           DropDownAutomationId="ExcludeEmojiFilterDropDown"
-                                                                           ListAutomationId="ExcludeEmojiFilterList"
-                                                                           NoMatchesAutomationId="ExcludeEmojiFilterNoMatches"/>
-                                    <DropDownButton Classes="FilterToolbarFiltersButton"
-                                                    ToolTip.Tip="{DynamicResource Filters}"
-                                                    AutomationProperties.Name="{DynamicResource Filters}"
-                                                    Margin="0"
-                                                    AutomationProperties.AutomationId="InProgressFiltersButton">
-                                        <PathIcon Classes="FilterToolbarFiltersIcon" Width="15" Height="15" Data="M3,5 L21,5 L21,7 L3,7 Z M7,11 L17,11 L17,13 L7,13 Z M10,17 L14,17 L14,19 L10,19 Z"/>
-                                        <DropDownButton.Flyout>
-                                            <Flyout Placement="BottomEdgeAlignedLeft">
-                                                <Border Classes="FilterOverflowPanel"
-                                                        MinWidth="0"
-                                                        MaxWidth="360"
-                                                        AutomationProperties.AutomationId="InProgressFilterPanel">
-                                                    <ScrollViewer Classes="FilterPanelScrollViewer">
-                                                        <StackPanel Spacing="10">
-                                                            <StackPanel>
-                                                                <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterState}"/>
-                                                                <WrapPanel>
-                                                                    <ComboBox ItemsSource="{Binding InProgressStatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="InProgressStatusFilterComboBox"/>
-                                                                </WrapPanel>
-                                                            </StackPanel>
-                                                            <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[4]}"/>
-                                                            <Button Classes="FilterPanelResetButton"
-                                                                    ToolTip.Tip="{DynamicResource ResetFilters}"
-                                                                    AutomationProperties.Name="{DynamicResource ResetFilters}"
-                                                                    Command="{Binding ResetTaskFiltersCommand}"
-                                                                    AutomationProperties.AutomationId="InProgressResetFiltersButton">
-                                                                <StackPanel Orientation="Horizontal">
-                                                                    <PathIcon Classes="FilterPanelResetIcon" Width="16" Height="16" Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.82,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
-                                                                    <TextBlock Text="{DynamicResource ResetFilters}" VerticalAlignment="Center"/>
+                        <Grid RowDefinitions="Auto,*" AttachedToVisualTree="TaskTab_OnAttachedToVisualTree">
+                            <Grid.Resources>
+                                <DataTemplate x:Key="TaskFilterToolbar" x:DataType="viewModel:MainWindowViewModel">
+                                    <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
+                                        <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
+                                            <views:EmojiFilterMultiSelectSearchBox Filters="{Binding InProgressEmoji.IncludeFilters}"
+                                                                                   Watermark="{DynamicResource EmojiFilterSearchWatermark}"
+                                                                                   NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
+                                                                                   SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
+                                                                                   SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
+                                                                                   SummaryAutomationId="IncludeEmojiFilterSummaryBox"
+                                                                                   SearchAutomationId="IncludeEmojiFilterSearchBox"
+                                                                                   DropDownAutomationId="IncludeEmojiFilterDropDown"
+                                                                                   ListAutomationId="IncludeEmojiFilterList"
+                                                                                   NoMatchesAutomationId="IncludeEmojiFilterNoMatches"/>
+                                            <views:EmojiFilterMultiSelectSearchBox Filters="{Binding InProgressEmoji.ExcludeFilters}"
+                                                                                   Watermark="{DynamicResource EmojiExcludeFilterSearchWatermark}"
+                                                                                   NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
+                                                                                   IsExclude="True"
+                                                                                   SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
+                                                                                   SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
+                                                                                   SummaryAutomationId="ExcludeEmojiFilterSummaryBox"
+                                                                                   SearchAutomationId="ExcludeEmojiFilterSearchBox"
+                                                                                   DropDownAutomationId="ExcludeEmojiFilterDropDown"
+                                                                                   ListAutomationId="ExcludeEmojiFilterList"
+                                                                                   NoMatchesAutomationId="ExcludeEmojiFilterNoMatches"/>
+                                            <DropDownButton Classes="FilterToolbarFiltersButton"
+                                                            ToolTip.Tip="{DynamicResource Filters}"
+                                                            AutomationProperties.Name="{DynamicResource Filters}"
+                                                            Margin="0"
+                                                            AutomationProperties.AutomationId="InProgressFiltersButton">
+                                                <PathIcon Classes="FilterToolbarFiltersIcon" Width="15" Height="15" Data="M3,5 L21,5 L21,7 L3,7 Z M7,11 L17,11 L17,13 L7,13 Z M10,17 L14,17 L14,19 L10,19 Z"/>
+                                                <DropDownButton.Flyout>
+                                                    <Flyout Placement="BottomEdgeAlignedLeft">
+                                                        <Border Classes="FilterOverflowPanel"
+                                                                MinWidth="0"
+                                                                MaxWidth="360"
+                                                                AutomationProperties.AutomationId="InProgressFilterPanel">
+                                                            <ScrollViewer Classes="FilterPanelScrollViewer">
+                                                                <StackPanel Spacing="10">
+                                                                    <StackPanel>
+                                                                        <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterState}"/>
+                                                                        <WrapPanel>
+                                                                            <ComboBox ItemsSource="{Binding InProgressStatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="InProgressStatusFilterComboBox"/>
+                                                                        </WrapPanel>
+                                                                    </StackPanel>
+                                                                    <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[4]}"/>
+                                                                    <Button Classes="FilterPanelResetButton"
+                                                                            ToolTip.Tip="{DynamicResource ResetFilters}"
+                                                                            AutomationProperties.Name="{DynamicResource ResetFilters}"
+                                                                            Command="{Binding ResetTaskFiltersCommand}"
+                                                                            AutomationProperties.AutomationId="InProgressResetFiltersButton">
+                                                                        <StackPanel Orientation="Horizontal">
+                                                                            <PathIcon Classes="FilterPanelResetIcon" Width="16" Height="16" Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.82,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
+                                                                            <TextBlock Text="{DynamicResource ResetFilters}" VerticalAlignment="Center"/>
+                                                                        </StackPanel>
+                                                                    </Button>
                                                                 </StackPanel>
-                                                            </Button>
-                                                        </StackPanel>
-                                                    </ScrollViewer>
-                                                </Border>
-                                            </Flyout>
-                                        </DropDownButton.Flyout>
-                                    </DropDownButton>
-                                </WrapPanel>
-                                <searchControl:SearchBar Grid.Column="1" Classes="FilterToolbarSearch" DataContext="{Binding Search}"/>
-                            </Grid>
+                                                            </ScrollViewer>
+                                                        </Border>
+                                                    </Flyout>
+                                                </DropDownButton.Flyout>
+                                            </DropDownButton>
+                                        </WrapPanel>
+                                        <searchControl:SearchBar Grid.Column="1" Classes="FilterToolbarSearch" DataContext="{Binding Search}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </Grid.Resources>
                             <TreeView Grid.Row="1" AutoScrollToSelectedItem="True"
                                       ItemsSource="{Binding InProgressItems}"
                                       SelectedItem="{Binding CurrentInProgressItem}"
@@ -1541,89 +1561,93 @@
                     <!--Completed-->
                     <TabItem Header="{DynamicResource Completed}" IsSelected="{Binding CompletedMode, Mode=OneWayToSource}"
                              AutomationProperties.AutomationId="CompletedTabItem">
-                        <Grid RowDefinitions="Auto,*">
-                            <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
-                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
-                                    <views:EmojiFilterMultiSelectSearchBox Filters="{Binding CompletedEmoji.IncludeFilters}"
-                                                                           Watermark="{DynamicResource EmojiFilterSearchWatermark}"
-                                                                           NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
-                                                                           SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
-                                                                           SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
-                                                                           SummaryAutomationId="IncludeEmojiFilterSummaryBox"
-                                                                           SearchAutomationId="IncludeEmojiFilterSearchBox"
-                                                                           DropDownAutomationId="IncludeEmojiFilterDropDown"
-                                                                           ListAutomationId="IncludeEmojiFilterList"
-                                                                           NoMatchesAutomationId="IncludeEmojiFilterNoMatches"/>
-                                    <views:EmojiFilterMultiSelectSearchBox Filters="{Binding CompletedEmoji.ExcludeFilters}"
-                                                                           Watermark="{DynamicResource EmojiExcludeFilterSearchWatermark}"
-                                                                           NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
-                                                                           IsExclude="True"
-                                                                           SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
-                                                                           SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
-                                                                           SummaryAutomationId="ExcludeEmojiFilterSummaryBox"
-                                                                           SearchAutomationId="ExcludeEmojiFilterSearchBox"
-                                                                           DropDownAutomationId="ExcludeEmojiFilterDropDown"
-                                                                           ListAutomationId="ExcludeEmojiFilterList"
-                                                                           NoMatchesAutomationId="ExcludeEmojiFilterNoMatches"/>
-                                    <DropDownButton Classes="FilterToolbarFiltersButton"
-                                                    ToolTip.Tip="{DynamicResource Filters}"
-                                                    AutomationProperties.Name="{DynamicResource Filters}"
-                                                    Margin="0"
-                                                    AutomationProperties.AutomationId="CompletedFiltersButton">
-                                        <PathIcon Classes="FilterToolbarFiltersIcon" Width="15" Height="15" Data="M3,5 L21,5 L21,7 L3,7 Z M7,11 L17,11 L17,13 L7,13 Z M10,17 L14,17 L14,19 L10,19 Z"/>
-                                        <DropDownButton.Flyout>
-                                            <Flyout Placement="BottomEdgeAlignedLeft">
-                                                <Border Classes="FilterOverflowPanel"
-                                                        MinWidth="0"
-                                                        MaxWidth="360"
-                                                        AutomationProperties.AutomationId="CompletedFilterPanel">
-                                                    <ScrollViewer Classes="FilterPanelScrollViewer">
-                                                    <StackPanel Spacing="10">
-                                                        <StackPanel>
-                                                            <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterState}"/>
-                                                            <WrapPanel>
-                                                                <ComboBox ItemsSource="{Binding CompletedStatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="CompletedStatusFilterComboBox"/>
-                                                            </WrapPanel>
-                                                        </StackPanel>
-                                                        <StackPanel>
-                                                            <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterDate}"/>
-                                                            <WrapPanel>
-                                                                <CheckBox Content="{DynamicResource CustomPeriod}" IsChecked="{Binding CompletedDateFilter.IsCustom}" Margin="0,0,12,6" VerticalAlignment="Center"/>
-                                                                <ComboBox IsVisible="{Binding !CompletedDateFilter.IsCustom}" ItemsSource="{Binding DateFilterDefinitions}" SelectedItem="{Binding CompletedDateFilter.CurrentOption}" VerticalAlignment="Center" Margin="0,0,8,6" />
-                                                            </WrapPanel>
-                                                            <WrapPanel IsVisible="{Binding CompletedDateFilter.IsCustom}">
-                                                                <Label Content="{DynamicResource From}" Margin="0,0,6,6" VerticalAlignment="Center"/>
-                                                                <CalendarDatePicker Margin="0,0,8,6"
-                                                                                    SelectedDate="{Binding CompletedDateFilter.From}"
-                                                                                    IsTodayHighlighted="True"
-                                                                                    DisplayDate="{Binding CompletedDateFilter.From, Converter={converters:DayOrTodayValueConverter}}"/>
-                                                                <Label Content="{DynamicResource To}" Margin="0,0,6,6" VerticalAlignment="Center"/>
-                                                                <CalendarDatePicker Margin="0,0,8,6"
-                                                                                    SelectedDate="{Binding CompletedDateFilter.To}"
-                                                                                    IsTodayHighlighted="True"
-                                                                                    DisplayDate="{Binding CompletedDateFilter.To, Converter={converters:DayOrTodayValueConverter}}"/>
-                                                            </WrapPanel>
-                                                        </StackPanel>
-                                                        <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[5]}"/>
-                                                        <Button Classes="FilterPanelResetButton"
-                                                                ToolTip.Tip="{DynamicResource ResetFilters}"
-                                                                AutomationProperties.Name="{DynamicResource ResetFilters}"
-                                                                Command="{Binding ResetTaskFiltersCommand}"
-                                                                AutomationProperties.AutomationId="CompletedResetFiltersButton">
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <PathIcon Classes="FilterPanelResetIcon" Width="16" Height="16" Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.82,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
-                                                                <TextBlock Text="{DynamicResource ResetFilters}" VerticalAlignment="Center"/>
+                        <Grid RowDefinitions="Auto,*" AttachedToVisualTree="TaskTab_OnAttachedToVisualTree">
+                            <Grid.Resources>
+                                <DataTemplate x:Key="TaskFilterToolbar" x:DataType="viewModel:MainWindowViewModel">
+                                    <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
+                                        <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
+                                            <views:EmojiFilterMultiSelectSearchBox Filters="{Binding CompletedEmoji.IncludeFilters}"
+                                                                                   Watermark="{DynamicResource EmojiFilterSearchWatermark}"
+                                                                                   NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
+                                                                                   SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
+                                                                                   SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
+                                                                                   SummaryAutomationId="IncludeEmojiFilterSummaryBox"
+                                                                                   SearchAutomationId="IncludeEmojiFilterSearchBox"
+                                                                                   DropDownAutomationId="IncludeEmojiFilterDropDown"
+                                                                                   ListAutomationId="IncludeEmojiFilterList"
+                                                                                   NoMatchesAutomationId="IncludeEmojiFilterNoMatches"/>
+                                            <views:EmojiFilterMultiSelectSearchBox Filters="{Binding CompletedEmoji.ExcludeFilters}"
+                                                                                   Watermark="{DynamicResource EmojiExcludeFilterSearchWatermark}"
+                                                                                   NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
+                                                                                   IsExclude="True"
+                                                                                   SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
+                                                                                   SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
+                                                                                   SummaryAutomationId="ExcludeEmojiFilterSummaryBox"
+                                                                                   SearchAutomationId="ExcludeEmojiFilterSearchBox"
+                                                                                   DropDownAutomationId="ExcludeEmojiFilterDropDown"
+                                                                                   ListAutomationId="ExcludeEmojiFilterList"
+                                                                                   NoMatchesAutomationId="ExcludeEmojiFilterNoMatches"/>
+                                            <DropDownButton Classes="FilterToolbarFiltersButton"
+                                                            ToolTip.Tip="{DynamicResource Filters}"
+                                                            AutomationProperties.Name="{DynamicResource Filters}"
+                                                            Margin="0"
+                                                            AutomationProperties.AutomationId="CompletedFiltersButton">
+                                                <PathIcon Classes="FilterToolbarFiltersIcon" Width="15" Height="15" Data="M3,5 L21,5 L21,7 L3,7 Z M7,11 L17,11 L17,13 L7,13 Z M10,17 L14,17 L14,19 L10,19 Z"/>
+                                                <DropDownButton.Flyout>
+                                                    <Flyout Placement="BottomEdgeAlignedLeft">
+                                                        <Border Classes="FilterOverflowPanel"
+                                                                MinWidth="0"
+                                                                MaxWidth="360"
+                                                                AutomationProperties.AutomationId="CompletedFilterPanel">
+                                                            <ScrollViewer Classes="FilterPanelScrollViewer">
+                                                            <StackPanel Spacing="10">
+                                                                <StackPanel>
+                                                                    <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterState}"/>
+                                                                    <WrapPanel>
+                                                                        <ComboBox ItemsSource="{Binding CompletedStatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="CompletedStatusFilterComboBox"/>
+                                                                    </WrapPanel>
+                                                                </StackPanel>
+                                                                <StackPanel>
+                                                                    <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterDate}"/>
+                                                                    <WrapPanel>
+                                                                        <CheckBox Content="{DynamicResource CustomPeriod}" IsChecked="{Binding CompletedDateFilter.IsCustom}" Margin="0,0,12,6" VerticalAlignment="Center"/>
+                                                                        <ComboBox IsVisible="{Binding !CompletedDateFilter.IsCustom}" ItemsSource="{Binding DateFilterDefinitions}" SelectedItem="{Binding CompletedDateFilter.CurrentOption}" VerticalAlignment="Center" Margin="0,0,8,6" />
+                                                                    </WrapPanel>
+                                                                    <WrapPanel IsVisible="{Binding CompletedDateFilter.IsCustom}">
+                                                                        <Label Content="{DynamicResource From}" Margin="0,0,6,6" VerticalAlignment="Center"/>
+                                                                        <CalendarDatePicker Margin="0,0,8,6"
+                                                                                            SelectedDate="{Binding CompletedDateFilter.From}"
+                                                                                            IsTodayHighlighted="True"
+                                                                                            DisplayDate="{Binding CompletedDateFilter.From, Converter={converters:DayOrTodayValueConverter}}"/>
+                                                                        <Label Content="{DynamicResource To}" Margin="0,0,6,6" VerticalAlignment="Center"/>
+                                                                        <CalendarDatePicker Margin="0,0,8,6"
+                                                                                            SelectedDate="{Binding CompletedDateFilter.To}"
+                                                                                            IsTodayHighlighted="True"
+                                                                                            DisplayDate="{Binding CompletedDateFilter.To, Converter={converters:DayOrTodayValueConverter}}"/>
+                                                                    </WrapPanel>
+                                                                </StackPanel>
+                                                                <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[5]}"/>
+                                                                <Button Classes="FilterPanelResetButton"
+                                                                        ToolTip.Tip="{DynamicResource ResetFilters}"
+                                                                        AutomationProperties.Name="{DynamicResource ResetFilters}"
+                                                                        Command="{Binding ResetTaskFiltersCommand}"
+                                                                        AutomationProperties.AutomationId="CompletedResetFiltersButton">
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <PathIcon Classes="FilterPanelResetIcon" Width="16" Height="16" Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.82,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
+                                                                        <TextBlock Text="{DynamicResource ResetFilters}" VerticalAlignment="Center"/>
+                                                                    </StackPanel>
+                                                                </Button>
                                                             </StackPanel>
-                                                        </Button>
-                                                    </StackPanel>
-                                                    </ScrollViewer>
-                                                </Border>
-                                            </Flyout>
-                                        </DropDownButton.Flyout>
-                                    </DropDownButton>
-                                </WrapPanel>
-                                <searchControl:SearchBar Grid.Column="1" Classes="FilterToolbarSearch" DataContext="{Binding Search}"/>
-                            </Grid>
+                                                            </ScrollViewer>
+                                                        </Border>
+                                                    </Flyout>
+                                                </DropDownButton.Flyout>
+                                            </DropDownButton>
+                                        </WrapPanel>
+                                        <searchControl:SearchBar Grid.Column="1" Classes="FilterToolbarSearch" DataContext="{Binding Search}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </Grid.Resources>
                             <TreeView Grid.Row="1" AutoScrollToSelectedItem="True"
                                       ItemsSource="{Binding CompletedItems}"
                                       SelectedItem="{Binding CurrentCompletedItem}"
@@ -1667,89 +1691,93 @@
                     <!--Archived-->
                     <TabItem Header="{DynamicResource Archived}" IsSelected="{Binding ArchivedMode, Mode=OneWayToSource}"
                              AutomationProperties.AutomationId="ArchivedTabItem">
-                        <Grid RowDefinitions="Auto,*">
-                            <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
-                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
-                                    <views:EmojiFilterMultiSelectSearchBox Filters="{Binding ArchivedEmoji.IncludeFilters}"
-                                                                           Watermark="{DynamicResource EmojiFilterSearchWatermark}"
-                                                                           NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
-                                                                           SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
-                                                                           SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
-                                                                           SummaryAutomationId="IncludeEmojiFilterSummaryBox"
-                                                                           SearchAutomationId="IncludeEmojiFilterSearchBox"
-                                                                           DropDownAutomationId="IncludeEmojiFilterDropDown"
-                                                                           ListAutomationId="IncludeEmojiFilterList"
-                                                                           NoMatchesAutomationId="IncludeEmojiFilterNoMatches"/>
-                                    <views:EmojiFilterMultiSelectSearchBox Filters="{Binding ArchivedEmoji.ExcludeFilters}"
-                                                                           Watermark="{DynamicResource EmojiExcludeFilterSearchWatermark}"
-                                                                           NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
-                                                                           IsExclude="True"
-                                                                           SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
-                                                                           SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
-                                                                           SummaryAutomationId="ExcludeEmojiFilterSummaryBox"
-                                                                           SearchAutomationId="ExcludeEmojiFilterSearchBox"
-                                                                           DropDownAutomationId="ExcludeEmojiFilterDropDown"
-                                                                           ListAutomationId="ExcludeEmojiFilterList"
-                                                                           NoMatchesAutomationId="ExcludeEmojiFilterNoMatches"/>
-                                    <DropDownButton Classes="FilterToolbarFiltersButton"
-                                                    ToolTip.Tip="{DynamicResource Filters}"
-                                                    AutomationProperties.Name="{DynamicResource Filters}"
-                                                    Margin="0"
-                                                    AutomationProperties.AutomationId="ArchivedFiltersButton">
-                                        <PathIcon Classes="FilterToolbarFiltersIcon" Width="15" Height="15" Data="M3,5 L21,5 L21,7 L3,7 Z M7,11 L17,11 L17,13 L7,13 Z M10,17 L14,17 L14,19 L10,19 Z"/>
-                                        <DropDownButton.Flyout>
-                                            <Flyout Placement="BottomEdgeAlignedLeft">
-                                                <Border Classes="FilterOverflowPanel"
-                                                        MinWidth="0"
-                                                        MaxWidth="360"
-                                                        AutomationProperties.AutomationId="ArchivedFilterPanel">
-                                                    <ScrollViewer Classes="FilterPanelScrollViewer">
-                                                    <StackPanel Spacing="10">
-                                                        <StackPanel>
-                                                            <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterState}"/>
-                                                            <WrapPanel>
-                                                                <ComboBox ItemsSource="{Binding ArchivedStatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="ArchivedStatusFilterComboBox"/>
-                                                            </WrapPanel>
-                                                        </StackPanel>
-                                                        <StackPanel>
-                                                            <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterDate}"/>
-                                                            <WrapPanel>
-                                                                <CheckBox Content="{DynamicResource CustomPeriod}" IsChecked="{Binding ArchivedDateFilter.IsCustom}" Margin="0,0,12,6" VerticalAlignment="Center" />
-                                                                <ComboBox IsVisible="{Binding !ArchivedDateFilter.IsCustom}" ItemsSource="{Binding DateFilterDefinitions}" SelectedItem="{Binding ArchivedDateFilter.CurrentOption}" VerticalAlignment="Center" Margin="0,0,8,6" />
-                                                            </WrapPanel>
-                                                            <WrapPanel IsVisible="{Binding ArchivedDateFilter.IsCustom}">
-                                                                <Label Content="{DynamicResource From}" Margin="0,0,6,6" VerticalAlignment="Center"/>
-                                                                <CalendarDatePicker Margin="0,0,8,6"
-                                                                                    SelectedDate="{Binding ArchivedDateFilter.From}"
-                                                                                    IsTodayHighlighted="True"
-                                                                                    DisplayDate="{Binding ArchivedDateFilter.From, Converter={converters:DayOrTodayValueConverter}}"/>
-                                                                <Label Content="{DynamicResource To}" Margin="0,0,6,6" VerticalAlignment="Center"/>
-                                                                <CalendarDatePicker Margin="0,0,8,6"
-                                                                                    SelectedDate="{Binding ArchivedDateFilter.To}"
-                                                                                    IsTodayHighlighted="True"
-                                                                                    DisplayDate="{Binding ArchivedDateFilter.To, Converter={converters:DayOrTodayValueConverter}}"/>
-                                                            </WrapPanel>
-                                                        </StackPanel>
-                                                        <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[6]}"/>
-                                                        <Button Classes="FilterPanelResetButton"
-                                                                ToolTip.Tip="{DynamicResource ResetFilters}"
-                                                                AutomationProperties.Name="{DynamicResource ResetFilters}"
-                                                                Command="{Binding ResetTaskFiltersCommand}"
-                                                                AutomationProperties.AutomationId="ArchivedResetFiltersButton">
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <PathIcon Classes="FilterPanelResetIcon" Width="16" Height="16" Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.82,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
-                                                                <TextBlock Text="{DynamicResource ResetFilters}" VerticalAlignment="Center"/>
+                        <Grid RowDefinitions="Auto,*" AttachedToVisualTree="TaskTab_OnAttachedToVisualTree">
+                            <Grid.Resources>
+                                <DataTemplate x:Key="TaskFilterToolbar" x:DataType="viewModel:MainWindowViewModel">
+                                    <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
+                                        <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
+                                            <views:EmojiFilterMultiSelectSearchBox Filters="{Binding ArchivedEmoji.IncludeFilters}"
+                                                                                   Watermark="{DynamicResource EmojiFilterSearchWatermark}"
+                                                                                   NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
+                                                                                   SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
+                                                                                   SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
+                                                                                   SummaryAutomationId="IncludeEmojiFilterSummaryBox"
+                                                                                   SearchAutomationId="IncludeEmojiFilterSearchBox"
+                                                                                   DropDownAutomationId="IncludeEmojiFilterDropDown"
+                                                                                   ListAutomationId="IncludeEmojiFilterList"
+                                                                                   NoMatchesAutomationId="IncludeEmojiFilterNoMatches"/>
+                                            <views:EmojiFilterMultiSelectSearchBox Filters="{Binding ArchivedEmoji.ExcludeFilters}"
+                                                                                   Watermark="{DynamicResource EmojiExcludeFilterSearchWatermark}"
+                                                                                   NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
+                                                                                   IsExclude="True"
+                                                                                   SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
+                                                                                   SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
+                                                                                   SummaryAutomationId="ExcludeEmojiFilterSummaryBox"
+                                                                                   SearchAutomationId="ExcludeEmojiFilterSearchBox"
+                                                                                   DropDownAutomationId="ExcludeEmojiFilterDropDown"
+                                                                                   ListAutomationId="ExcludeEmojiFilterList"
+                                                                                   NoMatchesAutomationId="ExcludeEmojiFilterNoMatches"/>
+                                            <DropDownButton Classes="FilterToolbarFiltersButton"
+                                                            ToolTip.Tip="{DynamicResource Filters}"
+                                                            AutomationProperties.Name="{DynamicResource Filters}"
+                                                            Margin="0"
+                                                            AutomationProperties.AutomationId="ArchivedFiltersButton">
+                                                <PathIcon Classes="FilterToolbarFiltersIcon" Width="15" Height="15" Data="M3,5 L21,5 L21,7 L3,7 Z M7,11 L17,11 L17,13 L7,13 Z M10,17 L14,17 L14,19 L10,19 Z"/>
+                                                <DropDownButton.Flyout>
+                                                    <Flyout Placement="BottomEdgeAlignedLeft">
+                                                        <Border Classes="FilterOverflowPanel"
+                                                                MinWidth="0"
+                                                                MaxWidth="360"
+                                                                AutomationProperties.AutomationId="ArchivedFilterPanel">
+                                                            <ScrollViewer Classes="FilterPanelScrollViewer">
+                                                            <StackPanel Spacing="10">
+                                                                <StackPanel>
+                                                                    <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterState}"/>
+                                                                    <WrapPanel>
+                                                                        <ComboBox ItemsSource="{Binding ArchivedStatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="ArchivedStatusFilterComboBox"/>
+                                                                    </WrapPanel>
+                                                                </StackPanel>
+                                                                <StackPanel>
+                                                                    <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterDate}"/>
+                                                                    <WrapPanel>
+                                                                        <CheckBox Content="{DynamicResource CustomPeriod}" IsChecked="{Binding ArchivedDateFilter.IsCustom}" Margin="0,0,12,6" VerticalAlignment="Center" />
+                                                                        <ComboBox IsVisible="{Binding !ArchivedDateFilter.IsCustom}" ItemsSource="{Binding DateFilterDefinitions}" SelectedItem="{Binding ArchivedDateFilter.CurrentOption}" VerticalAlignment="Center" Margin="0,0,8,6" />
+                                                                    </WrapPanel>
+                                                                    <WrapPanel IsVisible="{Binding ArchivedDateFilter.IsCustom}">
+                                                                        <Label Content="{DynamicResource From}" Margin="0,0,6,6" VerticalAlignment="Center"/>
+                                                                        <CalendarDatePicker Margin="0,0,8,6"
+                                                                                            SelectedDate="{Binding ArchivedDateFilter.From}"
+                                                                                            IsTodayHighlighted="True"
+                                                                                            DisplayDate="{Binding ArchivedDateFilter.From, Converter={converters:DayOrTodayValueConverter}}"/>
+                                                                        <Label Content="{DynamicResource To}" Margin="0,0,6,6" VerticalAlignment="Center"/>
+                                                                        <CalendarDatePicker Margin="0,0,8,6"
+                                                                                            SelectedDate="{Binding ArchivedDateFilter.To}"
+                                                                                            IsTodayHighlighted="True"
+                                                                                            DisplayDate="{Binding ArchivedDateFilter.To, Converter={converters:DayOrTodayValueConverter}}"/>
+                                                                    </WrapPanel>
+                                                                </StackPanel>
+                                                                <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[6]}"/>
+                                                                <Button Classes="FilterPanelResetButton"
+                                                                        ToolTip.Tip="{DynamicResource ResetFilters}"
+                                                                        AutomationProperties.Name="{DynamicResource ResetFilters}"
+                                                                        Command="{Binding ResetTaskFiltersCommand}"
+                                                                        AutomationProperties.AutomationId="ArchivedResetFiltersButton">
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <PathIcon Classes="FilterPanelResetIcon" Width="16" Height="16" Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.82,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
+                                                                        <TextBlock Text="{DynamicResource ResetFilters}" VerticalAlignment="Center"/>
+                                                                    </StackPanel>
+                                                                </Button>
                                                             </StackPanel>
-                                                        </Button>
-                                                    </StackPanel>
-                                                    </ScrollViewer>
-                                                </Border>
-                                            </Flyout>
-                                        </DropDownButton.Flyout>
-                                    </DropDownButton>
-                                </WrapPanel>
-                                <searchControl:SearchBar Grid.Column="1" Classes="FilterToolbarSearch" DataContext="{Binding Search}"/>
-                            </Grid>
+                                                            </ScrollViewer>
+                                                        </Border>
+                                                    </Flyout>
+                                                </DropDownButton.Flyout>
+                                            </DropDownButton>
+                                        </WrapPanel>
+                                        <searchControl:SearchBar Grid.Column="1" Classes="FilterToolbarSearch" DataContext="{Binding Search}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </Grid.Resources>
                             <TreeView Grid.Row="1" AutoScrollToSelectedItem="True"
                                       ItemsSource="{Binding ArchivedItems}"
                                       SelectedItem="{Binding CurrentArchivedItem}"
@@ -1793,70 +1821,74 @@
                     <!--Last Opened-->
                     <TabItem Header="{DynamicResource LastOpened}" IsSelected="{Binding LastOpenedMode, Mode=OneWayToSource}"
                              AutomationProperties.AutomationId="LastOpenedTabItem">
-                        <Grid RowDefinitions="Auto,*">
-                            <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
-                                <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
-                                    <views:EmojiFilterMultiSelectSearchBox Filters="{Binding LastOpenedEmoji.IncludeFilters}"
-                                                                           Watermark="{DynamicResource EmojiFilterSearchWatermark}"
-                                                                           NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
-                                                                           SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
-                                                                           SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
-                                                                           SummaryAutomationId="IncludeEmojiFilterSummaryBox"
-                                                                           SearchAutomationId="IncludeEmojiFilterSearchBox"
-                                                                           DropDownAutomationId="IncludeEmojiFilterDropDown"
-                                                                           ListAutomationId="IncludeEmojiFilterList"
-                                                                           NoMatchesAutomationId="IncludeEmojiFilterNoMatches"/>
-                                    <views:EmojiFilterMultiSelectSearchBox Filters="{Binding LastOpenedEmoji.ExcludeFilters}"
-                                                                           Watermark="{DynamicResource EmojiExcludeFilterSearchWatermark}"
-                                                                           NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
-                                                                           IsExclude="True"
-                                                                           SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
-                                                                           SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
-                                                                           SummaryAutomationId="ExcludeEmojiFilterSummaryBox"
-                                                                           SearchAutomationId="ExcludeEmojiFilterSearchBox"
-                                                                           DropDownAutomationId="ExcludeEmojiFilterDropDown"
-                                                                           ListAutomationId="ExcludeEmojiFilterList"
-                                                                           NoMatchesAutomationId="ExcludeEmojiFilterNoMatches"/>
-                                    <DropDownButton Classes="FilterToolbarFiltersButton"
-                                                    ToolTip.Tip="{DynamicResource Filters}"
-                                                    AutomationProperties.Name="{DynamicResource Filters}"
-                                                    Margin="0"
-                                                    AutomationProperties.AutomationId="LastOpenedFiltersButton">
-                                        <PathIcon Classes="FilterToolbarFiltersIcon" Width="15" Height="15" Data="M3,5 L21,5 L21,7 L3,7 Z M7,11 L17,11 L17,13 L7,13 Z M10,17 L14,17 L14,19 L10,19 Z"/>
-                                        <DropDownButton.Flyout>
-                                            <Flyout Placement="BottomEdgeAlignedLeft">
-                                                <Border Classes="FilterOverflowPanel"
-                                                        MinWidth="0"
-                                                        MaxWidth="360"
-                                                        AutomationProperties.AutomationId="LastOpenedFilterPanel">
-                                                    <ScrollViewer Classes="FilterPanelScrollViewer">
-                                                    <StackPanel Spacing="10">
-                                                        <StackPanel>
-                                                            <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterState}"/>
-                                                            <WrapPanel>
-                                                                <ComboBox ItemsSource="{Binding LastOpenedStatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="LastOpenedStatusFilterComboBox"/>
-                                                            </WrapPanel>
-                                                        </StackPanel>
-                                                        <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[7]}"/>
-                                                        <Button Classes="FilterPanelResetButton"
-                                                                ToolTip.Tip="{DynamicResource ResetFilters}"
-                                                                AutomationProperties.Name="{DynamicResource ResetFilters}"
-                                                                Command="{Binding ResetTaskFiltersCommand}"
-                                                                AutomationProperties.AutomationId="LastOpenedResetFiltersButton">
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <PathIcon Classes="FilterPanelResetIcon" Width="16" Height="16" Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.82,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
-                                                                <TextBlock Text="{DynamicResource ResetFilters}" VerticalAlignment="Center"/>
+                        <Grid RowDefinitions="Auto,*" AttachedToVisualTree="TaskTab_OnAttachedToVisualTree">
+                            <Grid.Resources>
+                                <DataTemplate x:Key="TaskFilterToolbar" x:DataType="viewModel:MainWindowViewModel">
+                                    <Grid Classes="FilterToolbar" ColumnDefinitions="Auto,*">
+                                        <WrapPanel Grid.Column="0" Classes="FilterToolbarItems" IsEnabled="{Binding !IsShowingSavedView}">
+                                            <views:EmojiFilterMultiSelectSearchBox Filters="{Binding LastOpenedEmoji.IncludeFilters}"
+                                                                                   Watermark="{DynamicResource EmojiFilterSearchWatermark}"
+                                                                                   NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
+                                                                                   SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
+                                                                                   SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
+                                                                                   SummaryAutomationId="IncludeEmojiFilterSummaryBox"
+                                                                                   SearchAutomationId="IncludeEmojiFilterSearchBox"
+                                                                                   DropDownAutomationId="IncludeEmojiFilterDropDown"
+                                                                                   ListAutomationId="IncludeEmojiFilterList"
+                                                                                   NoMatchesAutomationId="IncludeEmojiFilterNoMatches"/>
+                                            <views:EmojiFilterMultiSelectSearchBox Filters="{Binding LastOpenedEmoji.ExcludeFilters}"
+                                                                                   Watermark="{DynamicResource EmojiExcludeFilterSearchWatermark}"
+                                                                                   NoMatchesText="{DynamicResource EmojiFilterNoMatches}"
+                                                                                   IsExclude="True"
+                                                                                   SummaryWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryWidth}"
+                                                                                   SummaryMinWidth="{x:Static views:EmojiFilterMultiSelectSearchBox.DefaultSummaryMinWidth}"
+                                                                                   SummaryAutomationId="ExcludeEmojiFilterSummaryBox"
+                                                                                   SearchAutomationId="ExcludeEmojiFilterSearchBox"
+                                                                                   DropDownAutomationId="ExcludeEmojiFilterDropDown"
+                                                                                   ListAutomationId="ExcludeEmojiFilterList"
+                                                                                   NoMatchesAutomationId="ExcludeEmojiFilterNoMatches"/>
+                                            <DropDownButton Classes="FilterToolbarFiltersButton"
+                                                            ToolTip.Tip="{DynamicResource Filters}"
+                                                            AutomationProperties.Name="{DynamicResource Filters}"
+                                                            Margin="0"
+                                                            AutomationProperties.AutomationId="LastOpenedFiltersButton">
+                                                <PathIcon Classes="FilterToolbarFiltersIcon" Width="15" Height="15" Data="M3,5 L21,5 L21,7 L3,7 Z M7,11 L17,11 L17,13 L7,13 Z M10,17 L14,17 L14,19 L10,19 Z"/>
+                                                <DropDownButton.Flyout>
+                                                    <Flyout Placement="BottomEdgeAlignedLeft">
+                                                        <Border Classes="FilterOverflowPanel"
+                                                                MinWidth="0"
+                                                                MaxWidth="360"
+                                                                AutomationProperties.AutomationId="LastOpenedFilterPanel">
+                                                            <ScrollViewer Classes="FilterPanelScrollViewer">
+                                                            <StackPanel Spacing="10">
+                                                                <StackPanel>
+                                                                    <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource FilterState}"/>
+                                                                    <WrapPanel>
+                                                                        <ComboBox ItemsSource="{Binding LastOpenedStatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="LastOpenedStatusFilterComboBox"/>
+                                                                    </WrapPanel>
+                                                                </StackPanel>
+                                                                <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[7]}"/>
+                                                                <Button Classes="FilterPanelResetButton"
+                                                                        ToolTip.Tip="{DynamicResource ResetFilters}"
+                                                                        AutomationProperties.Name="{DynamicResource ResetFilters}"
+                                                                        Command="{Binding ResetTaskFiltersCommand}"
+                                                                        AutomationProperties.AutomationId="LastOpenedResetFiltersButton">
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <PathIcon Classes="FilterPanelResetIcon" Width="16" Height="16" Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.82,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
+                                                                        <TextBlock Text="{DynamicResource ResetFilters}" VerticalAlignment="Center"/>
+                                                                    </StackPanel>
+                                                                </Button>
                                                             </StackPanel>
-                                                        </Button>
-                                                    </StackPanel>
-                                                    </ScrollViewer>
-                                                </Border>
-                                            </Flyout>
-                                        </DropDownButton.Flyout>
-                                    </DropDownButton>
-                                </WrapPanel>
-                                <searchControl:SearchBar Grid.Column="1" Classes="FilterToolbarSearch" DataContext="{Binding Search}"/>
-                            </Grid>
+                                                            </ScrollViewer>
+                                                        </Border>
+                                                    </Flyout>
+                                                </DropDownButton.Flyout>
+                                            </DropDownButton>
+                                        </WrapPanel>
+                                        <searchControl:SearchBar Grid.Column="1" Classes="FilterToolbarSearch" DataContext="{Binding Search}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </Grid.Resources>
                             <TreeView Grid.Row="1" AutoScrollToSelectedItem="True"
                                       ItemsSource="{Binding LastOpenedItems}"
                                       SelectedItem="{Binding CurrentLastOpenedItem}"

@@ -1211,6 +1211,15 @@ public class MainScreenLoadingUiTests
                 await Assert.That(preview.TryBack()).IsTrue();
                 await Assert.That(vm.Search.SearchText).IsEqualTo(saved.Search);
                 await Assert.That(vm.LastOpenedMode).IsTrue();
+
+                // The selected saved tab can be any list, even before the first attachment.
+                var tabs = control.FindControl<TabControl>("MainTabs")!;
+                var pages = tabs.Items.OfType<TabItem>().Take(8).Select(tab => (Grid)tab.Content!).ToArray();
+                static Grid? Filters(Grid page) => page.Children.OfType<Grid>()
+                    .SingleOrDefault(grid => grid.Classes.Contains("FilterToolbar"));
+                var savedFilters = Filters(pages[7]);
+                await Assert.That(savedFilters).IsNotNull();
+                await Assert.That(pages.Count(page => Filters(page) != null)).IsEqualTo(1);
                 await vm.Connect();
                 control.RestoreStartupView(vm, preview);
                 control.HideStartupView(vm, preview);
@@ -1221,6 +1230,16 @@ public class MainScreenLoadingUiTests
                 await Assert.That(again.Search).IsEqualTo("Loaded");
                 await Assert.That(again.Rows[0].Title).IsEqualTo("Loaded task");
                 await Assert.That(again.Details).IsFalse();
+
+                tabs.SelectedIndex = 0;
+                window.UpdateLayout();
+                await Assert.That(WaitFor(() => Filters(pages[0]) != null)).IsTrue();
+                tabs.SelectedIndex = 7;
+                window.UpdateLayout();
+                await Assert.That(WaitFor(() => vm.LastOpenedMode)).IsTrue();
+                await Assert.That(Filters(pages[7])).IsSameReferenceAs(savedFilters);
+                await Assert.That(pages.Count(page => Filters(page) != null)).IsEqualTo(2);
+                await Assert.That(vm.Search.SearchText).IsEqualTo(saved.Search);
             }
             finally
             {

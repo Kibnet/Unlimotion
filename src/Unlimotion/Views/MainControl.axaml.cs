@@ -425,6 +425,7 @@ namespace Unlimotion.Views
 
         private void MainControl_OnCultureChanged(object? sender, EventArgs e)
         {
+            _savedTabWidth = null;
             _mainTabWidthCache.Clear();
             QueueMainTabsOverflowUpdate();
             QueueFilterToolbarLayoutUpdate();
@@ -694,6 +695,25 @@ namespace Unlimotion.Views
                 .Max();
         }
 
+        private void TaskTab_OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+        {
+            if (sender is Grid grid) EnsureTaskFilters(grid);
+        }
+
+        // Tab content stays alive across visits. Only build the search and filter controls
+        // for the active tab, keeping their state when the user switches away and back.
+        private static void EnsureTaskFilters(Grid grid)
+        {
+            const string key = "TaskFilterToolbar";
+            if (!grid.Resources.TryGetValue(key, out var resource) || resource is not IDataTemplate template)
+                return;
+
+            var toolbar = template.Build(grid.DataContext)
+                ?? throw new InvalidOperationException("The task toolbar template must produce a control.");
+            grid.Resources.Remove(key);
+            grid.Children.Insert(0, toolbar);
+        }
+
         private void RoadmapHost_OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
         {
             if (sender is Grid { Children.Count: 0 } host) host.Children.Add(new GraphControl());
@@ -752,6 +772,12 @@ namespace Unlimotion.Views
                 return;
             }
 
+            // The saved tab strip is disabled until the live data arrives. Measuring
+            // hidden headers would reveal and hide every tab again before the first frame.
+            if (_savedTabWidth is { } width && Math.Abs(width - availableWidth) <= 0.5)
+                return;
+
+            _savedTabWidth = null;
             ApplyMainTabsHostWidth(availableWidth);
             var tabWidths = MeasureMainTabWidths(tabs);
             var allTabsWidth = tabWidths.Values.Sum();
