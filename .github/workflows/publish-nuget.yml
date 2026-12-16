@@ -201,6 +201,7 @@ jobs:
       with:
         name: nuget-packages-${{ github.run_attempt }}
         path: out-nuget/*.nupkg
+        retention-days: ${{ needs.plan.outputs.mode == 'validate' && 7 || 0 }}
         # All public packages from this project are regular .nupkg archives.
         if-no-files-found: error
 
