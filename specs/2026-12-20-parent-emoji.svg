@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="336" viewBox="0 0 800 336">
+  <title>Две папки ведут к разным родителям</title>
+  <rect width="800" height="336" fill="#edf2f6"/>
+  <g font-family="Segoe UI, sans-serif" fill="#182632">
+    <text x="28" y="34" font-size="17" font-weight="600">Карточка · 360</text>
+    <text x="416" y="34" font-size="17" font-weight="600">Строка списка и узел карты</text>
+    <rect x="22" y="52" width="360" height="248" rx="8" fill="white"/>
+    <rect x="410" y="52" width="368" height="248" rx="8" fill="white"/>
+    <g font-size="15">
+      <text x="42" y="86" font-weight="600">□  Проверить рисунок</text>
+      <text x="42" y="123">□  Важное    0      ⚙    Копировать ссылку</text>
+      <text x="162" y="169" fill="#627284">ID задачи</text>
+      <text x="553" y="106">Проверить рисунок</text>
+      <text x="553" y="223">Проверить рисунок</text>
+      <text x="42" y="276">Порядок кнопок · Дом, Альфа, Бета</text>
+      <text x="430" y="276">Три кнопки, три разных ID</text>
+    </g>
+    <defs>
+      <g id="trail" font-family="Segoe UI Emoji, sans-serif" font-size="20" text-anchor="middle">
+        <text x="17" y="25">🏠</text><text x="53" y="25">📁</text><text x="89" y="25">📁</text>
+      </g>
+    </defs>
+    <use href="#trail" x="38" y="145"/>
+    <use href="#trail" x="432" y="81"/>
+    <rect x="426" y="185" width="332" height="62" rx="6" fill="none" stroke="#b1c2d0"/>
+    <use href="#trail" x="432" y="198"/>
+    <rect x="110" y="145" width="34" height="34" rx="5" stroke="#006ccc" stroke-width="2" fill="none"/>
+    <rect x="94" y="187" width="112" height="32" rx="5" fill="#20354b"/>
+    <text x="107" y="208" font-size="14" fill="white">📁 Бета</text>
+    <text x="430" y="150" font-size="14" fill="#526579">Enter откроет задачу в фокусе</text>
+  </g>
+</svg>

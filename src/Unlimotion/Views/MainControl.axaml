@@ -429,14 +429,9 @@
             <Setter Property="Margin" Value="0,0,8,4"/>
             <Setter Property="MinHeight" Value="22"/>
         </Style>
-        <Style Selector="unlimotion|EmojiTextBlock.TaskHeaderParentEmojiTrail">
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="FontSize" Value="{DynamicResource AppSmallFontSize}"/>
+        <Style Selector="views|ParentEmojiButtons.TaskHeaderParentEmojiTrail">
             <Setter Property="Margin" Value="0,0,8,4"/>
-            <Setter Property="MinHeight" Value="22"/>
-            <Setter Property="MaxWidth" Value="120"/>
-            <Setter Property="TextWrapping" Value="NoWrap"/>
-            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="MaxWidth" Value="192"/>
         </Style>
         <Style Selector="WrapPanel.TaskHeaderDateMeta">
             <Setter Property="Margin" Value="0,0,8,4"/>
@@ -718,13 +713,6 @@
             <Setter Property="Grid.Column" Value="1"/>
             <Setter Property="Grid.ColumnSpan" Value="2"/>
             <Setter Property="Grid.Row" Value="1"/>
-        </Style>
-        <Style Selector="Grid.WrapTitles TreeView.TaskTree Label.TaskListEmoji">
-            <Setter Property="ContentTemplate">
-                <DataTemplate x:CompileBindings="False">
-                    <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
-                </DataTemplate>
-            </Setter>
         </Style>
         <Style Selector="TreeView.TaskTree">
             <Setter Property="Focusable" Value="True"/>
@@ -1208,7 +1196,9 @@
                                                 <unlimotion:TaskStatusPicker Grid.RowSpan="2" Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
                                                 <WrapPanel Classes="TaskListMetadata" Grid.Column="1" VerticalAlignment="Center">
                                                     <Label Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.CreatedDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
-                                                    <Label Classes="TaskListEmoji" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
+                                                    <views:ParentEmojiButtons Entries="{Binding TaskItem.ParentEmojis}"
+                                                                              FallbackText="{Binding TaskItem.GetAllEmoji}"
+                                                                              MaxWidth="192"/>
                                                     <TextBlock
                                                                Text="{Binding TaskItem.RepeaterListMarker}"
                                                                IsVisible="{Binding TaskItem.IsHaveRepeater}"
@@ -1339,7 +1329,9 @@
                                                 <unlimotion:TaskStatusPicker Grid.RowSpan="2" Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
                                                 <WrapPanel Classes="TaskListMetadata" Grid.Column="1" VerticalAlignment="Center">
                                                     <Label Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.UpdatedDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
-                                                    <Label Classes="TaskListEmoji" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
+                                                    <views:ParentEmojiButtons Entries="{Binding TaskItem.ParentEmojis}"
+                                                                              FallbackText="{Binding TaskItem.GetAllEmoji}"
+                                                                              MaxWidth="192"/>
                                                     <TextBlock
                                                                Text="{Binding TaskItem.RepeaterListMarker}"
                                                                IsVisible="{Binding TaskItem.IsHaveRepeater}"
@@ -1462,7 +1454,9 @@
                                             <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto" Classes="TaskListContent" DragDrop.AllowDrop="True" PointerPressed="InputElement_OnPointerPressed" PointerMoved="InputElement_OnPointerMoved" PointerReleased="InputElement_OnPointerReleased">
                                                 <unlimotion:TaskStatusPicker Grid.RowSpan="2" Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
                                                 <WrapPanel Classes="TaskListMetadata" Grid.Column="1" VerticalAlignment="Center">
-                                                    <Label Classes="TaskListEmoji" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
+                                                    <views:ParentEmojiButtons Entries="{Binding TaskItem.ParentEmojis}"
+                                                                              FallbackText="{Binding TaskItem.GetAllEmoji}"
+                                                                              MaxWidth="192"/>
                                                     <TextBlock
                                                                Text="{Binding TaskItem.RepeaterListMarker}"
                                                                IsVisible="{Binding TaskItem.IsHaveRepeater}"
@@ -1581,7 +1575,9 @@
                                                            VerticalAlignment="Center"
                                                            AutomationProperties.AutomationId="InProgressStartedDateLabel" />
                                                     <Label Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.InProgressElapsed}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" AutomationProperties.AutomationId="InProgressElapsedLabel" />
-                                                    <Label Classes="TaskListEmoji" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
+                                                    <views:ParentEmojiButtons Entries="{Binding TaskItem.ParentEmojis}"
+                                                                              FallbackText="{Binding TaskItem.GetAllEmoji}"
+                                                                              MaxWidth="192"/>
                                                     <TextBlock
                                                                Text="{Binding TaskItem.RepeaterListMarker}"
                                                                IsVisible="{Binding TaskItem.IsHaveRepeater}"
@@ -1713,7 +1709,9 @@
                                                 <WrapPanel Classes="TaskListMetadata" Grid.Column="1" VerticalAlignment="Center">
                                                     <Label Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.CompletedDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
                                                     <Label Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.ArchiveDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
-                                                    <Label Classes="TaskListEmoji" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
+                                                    <views:ParentEmojiButtons Entries="{Binding TaskItem.ParentEmojis}"
+                                                                              FallbackText="{Binding TaskItem.GetAllEmoji}"
+                                                                              MaxWidth="192"/>
                                                     <TextBlock
                                                                Text="{Binding TaskItem.RepeaterListMarker}"
                                                                IsVisible="{Binding TaskItem.IsHaveRepeater}"
@@ -1845,7 +1843,9 @@
                                                 <WrapPanel Classes="TaskListMetadata" Grid.Column="1" VerticalAlignment="Center">
                                                     <Label Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.CompletedDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
                                                     <Label Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.ArchiveDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
-                                                    <Label Classes="TaskListEmoji" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
+                                                    <views:ParentEmojiButtons Entries="{Binding TaskItem.ParentEmojis}"
+                                                                              FallbackText="{Binding TaskItem.GetAllEmoji}"
+                                                                              MaxWidth="192"/>
                                                     <TextBlock
                                                                Text="{Binding TaskItem.RepeaterListMarker}"
                                                                IsVisible="{Binding TaskItem.IsHaveRepeater}"
@@ -1957,7 +1957,9 @@
                                                 <unlimotion:TaskStatusPicker Grid.RowSpan="2" Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
                                                 <WrapPanel Classes="TaskListMetadata" Grid.Column="1" VerticalAlignment="Center">
                                                     <Label Classes="TaskTreeMetaLabel" Content="{Binding SpecialDateTime, StringFormat={}{0:yyyy.MM.dd HH:mm:ss}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
-                                                    <Label Classes="TaskListEmoji" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
+                                                    <views:ParentEmojiButtons Entries="{Binding TaskItem.ParentEmojis}"
+                                                                              FallbackText="{Binding TaskItem.GetAllEmoji}"
+                                                                              MaxWidth="192"/>
                                                     <TextBlock
                                                                Text="{Binding TaskItem.RepeaterListMarker}"
                                                                IsVisible="{Binding TaskItem.IsHaveRepeater}"
@@ -2153,12 +2155,11 @@
                                                     </MultiBinding>
                                                 </Button.IsEnabled>
                                             </Button>
-                                            <unlimotion:EmojiTextBlock x:Name="TaskHeaderAncestorTrail" Classes="TaskHeaderParentEmojiTrail"
-                                                                        EmojiText="{Binding ParentEmojiTrail, Mode=OneWay}"
-                                                                        IsVisible="{Binding HasParentEmojiTrail}"
-                                                                        ToolTip.Tip="{DynamicResource ParentsTasks}"
-                                                                        AutomationProperties.Name="{DynamicResource ParentsTasks}"
-                                                                        AutomationProperties.AutomationId="CurrentTaskParentEmojiTrail"/>
+                                            <views:ParentEmojiButtons x:Name="TaskHeaderAncestorTrail"
+                                                                      Classes="TaskHeaderParentEmojiTrail"
+                                                                      Entries="{Binding ParentEmojis}"
+                                                                      IsVisible="{Binding HasParentEmojiTrail}"
+                                                                      AutomationProperties.AutomationId="CurrentTaskParentEmojiTrail"/>
                                             <TextBlock x:Name="TaskHeaderId" Classes="TaskHeaderIdMeta"
                                                        Text="{Binding Id, Mode=OneWay}"
                                                        ToolTip.Tip="{Binding Id}"

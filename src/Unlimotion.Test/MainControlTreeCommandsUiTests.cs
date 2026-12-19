@@ -35,6 +35,83 @@ public class MainControlTreeCommandsUiTests
     private const int SearchExpansionWaitMilliseconds = 15000;
 
     [Test]
+    [Arguments(1, "LastCreatedTree", false)]
+    [Arguments(2, "LastUpdatedTree", true)]
+    [Arguments(3, "UnlockedTree", false)]
+    [Arguments(4, "InProgressTree", true)]
+    [Arguments(4, "InProgressTree", false)]
+    [Arguments(5, "CompletedTree", false)]
+    [Arguments(6, "ArchivedTree", true)]
+    [Arguments(7, "LastOpenedTree", false)]
+    public async Task ParentEmoji_OpensFromListWithoutEditing(int tab, string treeName, bool wrap)
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            await using var fixture = new MainWindowViewModelFixture();
+            var vm = fixture.MainWindowViewModelTest;
+            await vm.Connect();
+            var parent = TestHelpers.GetTask(vm, MainWindowViewModelFixture.RootTask2Id)!;
+            var child = TestHelpers.GetTask(vm, MainWindowViewModelFixture.SubTask22Id)!;
+            if (tab is 5 or 6)
+            {
+                var scenario = await CreateSearchExpansionScenarioAsync(vm, treeName);
+                parent = scenario.Parent;
+                child = scenario.Child;
+            }
+            parent.Title = "🧭 Parent";
+            await vm.taskRepository!.Update(parent);
+            if (tab == 4)
+            {
+                child.IsInitializedProvider = () => false;
+                child.Status = DomainTaskStatus.InProgress;
+                child.StartedDateTime = DateTimeOffset.Now.AddMinutes(-42);
+            }
+            var view = new MainControl { DataContext = vm };
+            var window = new Window { Width = 360, Height = 800, Content = view };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                SelectTab(view, tab);
+                if (tab == 4) vm.InProgressMode = true;
+                else ActivateSearchExpansionTree(vm, treeName, child);
+                await TestHelpers.WaitThrottleTime();
+                vm.DetailsAreOpen = false;
+                if (tab != 4 && FindWrapper(vm, treeName, parent.Id) is { } wrapper)
+                    wrapper.IsExpanded = true;
+                vm.Settings.WrapTaskTitles = wrap;
+                Dispatcher.UIThread.RunJobs();
+                var title = WaitForInlineTitleTextBlock(view, child.Id, treeName, 5000);
+                var row = title.FindAncestorOfType<TreeViewItem>()!;
+                var target = row.GetVisualDescendants().OfType<Button>().First(b =>
+                    AutomationProperties.GetAutomationId(b) == "OpenParent-" + parent.Id);
+                await Assert.That(ToolTip.GetTip(target)?.ToString()).IsEqualTo(parent.Title);
+                var before = (child.Title, child.Status, child.Importance, string.Join(",", child.Parents));
+                // Leave room for the overlay scrollbars on both edges.
+                var scroll = row.FindAncestorOfType<ScrollViewer>()!;
+                target.BringIntoView(new Rect(-16, -24, target.Bounds.Width + 32, target.Bounds.Height + 48));
+                Dispatcher.UIThread.RunJobs();
+                var centre = GetControlCenterPoint(scroll, target);
+                scroll.Offset += new Vector(centre.X - scroll.Viewport.Width / 2,
+                    centre.Y - scroll.Viewport.Height / 2);
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(await WaitForAsync(() =>
+                {
+                    var hit = window.InputHitTest(GetControlCenterPoint(window, target)) as Control;
+                    return hit == target || hit?.FindAncestorOfType<Button>() == target;
+                }, 3000)).IsTrue();
+                await ClickControlAsync(window, target);
+                await Assert.That(vm.CurrentTaskItem?.Id).IsEqualTo(parent.Id);
+                await Assert.That(vm.DetailsAreOpen).IsTrue();
+                await Assert.That((child.Title, child.Status, child.Importance, string.Join(",", child.Parents)))
+                    .IsEqualTo(before);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Test]
     [Arguments(0)]
     [Arguments(1)]
     [Arguments(4)]
