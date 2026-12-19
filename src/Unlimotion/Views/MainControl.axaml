@@ -850,7 +850,7 @@
         <KeyBinding Gesture="Ctrl+D" Command="{Binding CompleteCurrentTaskCommand}"/>
     </UserControl.KeyBindings>
 
-    <Grid RowDefinitions="Auto,*">
+    <Grid x:Name="MainLayout" RowDefinitions="Auto,*">
         <!--Адрес-->
         <Grid Grid.Row="0" Grid.ColumnSpan="2" Margin="10,5" ColumnDefinitions="*,Auto" ColumnSpacing="8">
             <unlimotion:EmojiTextBlock x:Name="BreadcrumbsTextBlock"
@@ -927,6 +927,10 @@
                                       Header="{DynamicResource NewTask}"
                                       Command="{Binding Create}"
                                       AutomationProperties.AutomationId="GlobalTaskCreateTaskMenuItem"/>
+                            <MenuItem Classes="TaskCreateMenuItem"
+                                      Header="{DynamicResource QuickCreate}"
+                                      Click="QuickCreate_OnClick"
+                                      AutomationProperties.AutomationId="GlobalTaskQuickCreateMenuItem"/>
                             <MenuItem Classes="TaskCreateMenuItem"
                                       Header="{DynamicResource NewSibling}"
                                       Command="{Binding CreateSibling}"

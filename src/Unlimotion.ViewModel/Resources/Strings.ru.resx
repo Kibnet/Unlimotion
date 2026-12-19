@@ -689,4 +689,9 @@ ID: {1}</value></data>
   <data name="UndoEmojiFilterCopy" xml:space="preserve"><value>Отменить</value></data>
   <data name="SettingsSourceBusyHint" xml:space="preserve"><value>Настройки источника станут доступны после завершения операции.</value></data>
   <data name="SettingsSourceOperationInProgress" xml:space="preserve"><value>Операция с источником выполняется.</value></data>
+  <data name="QuickCreate" xml:space="preserve"><value>Быстрое создание</value></data>
+  <data name="QuickCreateParent" xml:space="preserve"><value>Недавние родители</value></data>
+  <data name="QuickCreateRoot" xml:space="preserve"><value>Без родителя</value></data>
+  <data name="QuickCreateStale" xml:space="preserve"><value>Задачи изменились. Закройте форму и выберите родителя заново.</value></data>
+  <data name="QuickCreateFailed" xml:space="preserve"><value>Не удалось подтвердить создание. Проверьте список перед повтором.</value></data>
 </root>

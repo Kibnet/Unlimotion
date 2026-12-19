@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Unlimotion.Views.QuickCreateControl"
+             Background="#66000000" KeyboardNavigation.TabNavigation="Cycle"
+             AutomationProperties.AutomationId="QuickCreateHost">
+    <Border VerticalAlignment="Top" Margin="12,16" MaxWidth="440" Padding="16"
+            CornerRadius="10" Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="8">
+                <TextBlock Text="{DynamicResource QuickCreate}" FontSize="18" FontWeight="SemiBold"/>
+                <TextBox x:Name="TitleInput" PlaceholderText="{DynamicResource TitleWatermark}"
+                         MinHeight="44" TextInputOptions.AutoCapitalization="True"
+                         AutomationProperties.Name="{DynamicResource TitleWatermark}"
+                         AutomationProperties.AutomationId="QuickCreateTitle"/>
+                <TextBlock Text="{DynamicResource QuickCreateParent}" TextWrapping="Wrap"/>
+                <ComboBox x:Name="ParentChoice" HorizontalAlignment="Stretch" MinHeight="44"
+                          AutomationProperties.Name="{DynamicResource QuickCreateParent}"
+                          AutomationProperties.AutomationId="QuickCreateParent"/>
+                <TextBlock x:Name="ErrorMessage" IsVisible="False" TextWrapping="Wrap"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10" Margin="0,6,0,0">
+                    <Button x:Name="CancelButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            MinHeight="44" Content="{DynamicResource Cancel}"
+                            AutomationProperties.AutomationId="QuickCreateCancel"/>
+                    <Button x:Name="SubmitButton" Grid.Column="1" Classes="accent"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            MinHeight="44" Content="{DynamicResource Create}"
+                            AutomationProperties.AutomationId="QuickCreateSubmit"/>
+                </Grid>
+            </StackPanel>
+        </ScrollViewer>
+    </Border>
+</UserControl>

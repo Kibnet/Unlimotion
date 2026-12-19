@@ -84,6 +84,148 @@ public class MainControlTaskCardLayoutUiTests
     ];
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task QuickCreate_WritesOneNamedTaskAndKeepsChosenParent(bool asChild)
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            ResetTaskCardLayoutSharedState();
+            await using var fixture = new MainWindowViewModelFixture();
+            var (view, window) = await CreateArrangedMainControlAsync(fixture, 390, 760);
+            try
+            {
+                var vm = fixture.MainWindowViewModelTest;
+                var storage = vm.taskRepository!;
+                var parent = TestHelpers.GetTask(vm, MainWindowViewModelFixture.RootTask1Id)!;
+                var recent = await storage.AddChild(parent);
+                recent.Title = "Existing";
+                await storage.Update(recent);
+                if (!asChild)
+                {
+                    vm.Search.SearchText = "Existing";
+                    await Task.Delay(SearchDefinition.DefaultThrottleMs + 100);
+                    vm.DetailsAreOpen = false;
+                    RunLayoutJobs();
+                }
+                var count = storage.Tasks.Count;
+                var form = OpenQuickCreate(view);
+                var title = FindControlByAutomationId<TextBox>(form, "QuickCreateTitle");
+                var choice = FindControlByAutomationId<ComboBox>(form, "QuickCreateParent");
+                var submit = FindControlByAutomationId<Button>(form, "QuickCreateSubmit");
+                await Assert.That(title.IsFocused).IsTrue();
+                await Assert.That(form.Bounds.Width).IsLessThanOrEqualTo(390);
+                await Assert.That(choice.SelectedIndex).IsEqualTo(0);
+                await Assert.That(choice.Items[1]!.ToString()).IsEqualTo(parent.Title);
+                if (asChild) choice.SelectedIndex = 1;
+                title.Text = "   ";
+                RunLayoutJobs();
+                await Assert.That(submit.IsEnabled).IsFalse();
+                const string name = "Test quick create";
+                title.Text = $"  {name}  ";
+                RunLayoutJobs();
+                await Assert.That(submit.IsEnabled).IsTrue();
+                if (asChild)
+                    window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                else
+                    submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Assert.That(await TestHelpers.WaitUntilAsync(
+                    () => form.Parent == null && storage.Tasks.Count == count + 1,
+                    TimeSpan.FromSeconds(8))).IsTrue();
+                var created = storage.Tasks.Items.Single(task => task.Title == name);
+                await Assert.That(vm.CurrentTaskItem?.Id).IsEqualTo(created.Id);
+                await Assert.That(vm.DetailsAreOpen).IsTrue();
+                if (!asChild) await Assert.That(vm.Search.SearchText).IsEqualTo("Existing");
+                var saved = JObject.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.DefaultTasksFolderPath, created.Id)));
+                await Assert.That((string?)saved["Title"]).IsEqualTo(name);
+                await Assert.That(created.Parents.Count).IsEqualTo(asChild ? 1 : 0);
+                await Assert.That(created.Parents.Contains(parent.Id)).IsEqualTo(asChild);
+                await Assert.That(parent.Contains.Contains(created.Id)).IsEqualTo(asChild);
+            }
+            finally { CloseWindow(window); }
+        }, CancellationToken.None);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task QuickCreate_CancelAndStaleSourceDoNotWrite(bool keepMissingInCache)
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            ResetTaskCardLayoutSharedState();
+            await using var fixture = new MainWindowViewModelFixture();
+            var (view, window) = await CreateArrangedMainControlAsync(fixture, 390, 760);
+            try
+            {
+                var vm = fixture.MainWindowViewModelTest;
+                var storage = vm.taskRepository!;
+                var count = storage.Tasks.Count;
+                var selected = vm.CurrentTaskItem?.Id;
+                var details = vm.DetailsAreOpen;
+                var bindings = view.KeyBindings.Count;
+                var form = OpenQuickCreate(view);
+                FindControlByAutomationId<TextBox>(form, "QuickCreateTitle").Text = "cancel";
+                window.KeyPress(Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter, null);
+                window.KeyRelease(Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter, null);
+                await Assert.That(view.TryCloseQuickCreate()).IsTrue();
+                await Assert.That(form.Parent).IsNull();
+                await Assert.That(view.KeyBindings.Count).IsEqualTo(bindings);
+                await Assert.That(vm.DetailsAreOpen).IsEqualTo(details);
+                await Assert.That(vm.CurrentTaskItem?.Id).IsEqualTo(selected);
+                form = OpenQuickCreate(view);
+                FindControlByAutomationId<TextBox>(form, "QuickCreateTitle").Text = "stale";
+                RunLayoutJobs();
+                vm.Settings.IsTaskDataLoading = true;
+                try
+                {
+                    var submit = FindControlByAutomationId<Button>(form, "QuickCreateSubmit");
+                    submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Assert.That(submit.IsEnabled).IsFalse();
+                }
+                finally { vm.Settings.IsTaskDataLoading = false; }
+                await Assert.That(view.TryCloseQuickCreate()).IsTrue();
+                form = OpenQuickCreate(view);
+                var choice = FindControlByAutomationId<ComboBox>(form, "QuickCreateParent");
+                choice.SelectedIndex = 1;
+                var parent = storage.Tasks.Items.First(task => task.Title == choice.SelectedItem!.ToString());
+                if (keepMissingInCache) parent.MarkMissingFromStorage();
+                else storage.Tasks.Remove(parent);
+                FindControlByAutomationId<TextBox>(form, "QuickCreateTitle").Text = "missing parent";
+                RunLayoutJobs();
+                FindControlByAutomationId<Button>(form, "QuickCreateSubmit").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await TestHelpers.WaitThrottleTime();
+                await Assert.That(storage.Tasks.Count).IsEqualTo(keepMissingInCache ? count : count - 1);
+                await Assert.That(form.Parent).IsNotNull();
+                window.KeyPress(Key.F1, RawInputModifiers.None, PhysicalKey.F1, null);
+                window.KeyRelease(Key.F1, RawInputModifiers.None, PhysicalKey.F1, null);
+                await Assert.That(view.IsHotkeyHelpVisible).IsFalse();
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                RunLayoutJobs();
+                await Assert.That(form.Parent).IsNull();
+            }
+            finally { CloseWindow(window); }
+        }, CancellationToken.None);
+    }
+
+    private static QuickCreateControl OpenQuickCreate(MainControl view)
+    {
+        var button = FindControlByAutomationId<DropDownButton>(view, "GlobalTaskCreateMenuButton");
+        var menu = (MenuFlyout)button.Flyout!;
+        menu.ShowAt(button);
+        RunLayoutJobs();
+        var item = menu.Items.OfType<MenuItem>().Single(item =>
+            AutomationProperties.GetAutomationId(item) == "GlobalTaskQuickCreateMenuItem");
+        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        menu.Hide();
+        RunLayoutJobs();
+        return FindControlByAutomationId<QuickCreateControl>(view, "QuickCreateHost");
+    }
+
+    [Test]
     public async Task CurrentTaskCard_CapitalizationIsOnlyAHintForTitles()
     {
         await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
