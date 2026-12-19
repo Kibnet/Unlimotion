@@ -447,6 +447,7 @@
             <Setter Property="FontSize" Value="{DynamicResource AppSmallFontSize}"/>
         </Style>
         <Style Selector="TextBox.CurrentTaskTitleEditor">
+            <Setter Property="TextInputOptions.AutoCapitalization" Value="True"/>
             <Setter Property="MinHeight" Value="36"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="FontWeight" Value="Bold"/>
@@ -616,6 +617,7 @@
             <Setter Property="MaxHeight" Value="240"/>
         </Style>
         <Style Selector="TextBox.InlineTaskTitleEditor">
+            <Setter Property="TextInputOptions.AutoCapitalization" Value="True"/>
             <Setter Property="MinHeight" Value="22"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="BorderThickness" Value="0"/>
