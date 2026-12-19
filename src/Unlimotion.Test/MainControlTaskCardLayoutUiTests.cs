@@ -16,6 +16,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.TextInput;
 using Avalonia.Interactivity;
 using Avalonia.Input.Platform;
 using Avalonia.Media;
@@ -81,6 +82,50 @@ public class MainControlTaskCardLayoutUiTests
         "CurrentTaskPlannedEndPicker",
         "CurrentTaskSetEndButton"
     ];
+
+    [Test]
+    public async Task CurrentTaskCard_EnterIsMultilineOnlyInDescription()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            ResetTaskCardLayoutSharedState();
+            var fixture = new MainWindowViewModelFixture();
+            Window? window = null;
+            try
+            {
+                var (view, createdWindow) = await CreateArrangedMainControlAsync(
+                    fixture, 1400, 900, configureCurrentTask: task => task.Description = "first");
+                window = createdWindow;
+                var title = FindControlByAutomationId<TextBox>(view, "CurrentTaskTitleTextBox");
+                var description = FindControlByAutomationId<TextBox>(view, "CurrentTaskDescriptionTextBox");
+                await Assert.That(title.AcceptsReturn).IsFalse();
+                await Assert.That(TextInputOptions.GetMultiline(title)).IsFalse();
+                await Assert.That(description.AcceptsReturn).IsTrue();
+                await Assert.That(TextInputOptions.GetMultiline(description)).IsTrue();
+
+                await TestHelpers.WaitThrottleTime();
+                RunLayoutJobs();
+                await Assert.That(description.Text).IsEqualTo("first");
+                await Assert.That(description.Focus()).IsTrue();
+                description.CaretIndex = "first".Length;
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                RunLayoutJobs();
+                await Assert.That(description.IsFocused).IsTrue();
+                await Assert.That(description.Text?.ReplaceLineEndings("\n")).IsEqualTo("first\n");
+                window.KeyTextInput("second");
+                RunLayoutJobs();
+                await Assert.That(description.Text?.ReplaceLineEndings("\n")).IsEqualTo("first\nsecond");
+                await Assert.That(description.IsFocused).IsTrue();
+            }
+            finally
+            {
+                CloseWindow(window);
+                await fixture.CleanTasksAsync();
+            }
+        }, CancellationToken.None);
+    }
 
     [Test]
     public async Task CurrentTaskCard_DesktopLayout_ExposesSectionsAndKeyControls()
