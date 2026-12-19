@@ -1138,15 +1138,18 @@ namespace Unlimotion.ViewModel
             var searchInput = this.WhenAnyValue(vm => vm.Search.SearchText, vm => vm.Search.IsFuzzySearch)
                 .DistinctUntilChanged();
 
-            var searchTopFilter = searchInput
+            var searchQueries = searchInput
                 .Publish(shared => shared.Take(1).Concat(
                     shared.Throttle(TimeSpan.FromMilliseconds(SearchDefinition.DefaultThrottleMs), RxSchedulers.MainThreadScheduler)))
                 .Select(searchText =>
                 {
                     var matches = SearchDefinition.CreateMatcher(searchText.Item1, searchText.Item2);
-                    if (matches == null) return new Func<TaskItemViewModel, bool>(_ => true);
-                    return task => matches($"{task.OnlyTextTitle} {task.Description} {task.GetAllEmoji} {task.Id}");
+                    bool MatchesText(TaskItemViewModel task) =>
+                        matches == null || matches($"{task.OnlyTextTitle} {task.Description} {task.GetAllEmoji} {task.Id}");
+                    return (Searching: !string.IsNullOrEmpty(searchText.Item1),
+                        Matches: (Func<TaskItemViewModel, bool>)MatchesText);
                 });
+            var searchTopFilter = searchQueries.Select(query => query.Matches);
 
             #endregion Поиск
 
@@ -1182,49 +1185,45 @@ namespace Unlimotion.ViewModel
             var wasAllTasksSearchActive = false;
             var rootItems = RootCollectionFactory?.Invoke() ?? new ObservableCollectionExtended<TaskWrapperViewModel>();
             ReadOnlyObservableCollection<TaskWrapperViewModel>? pendingRootBinding = null;
-            var emojiRootFilter = _emojiFilters.ToObservableChangeSet()
+            // The root rule only changes when entering/leaving search. A timer per
+            // emoji would rescan the entire tree once for every catalog entry.
+            var searchingRoots = Search.WhenAnyValue(s => s.SearchText)
+                .Publish(shared => shared.Take(1).Concat(
+                    shared.Throttle(TimeSpan.FromMilliseconds(SearchDefinition.DefaultThrottleMs),
+                        EmojiSearchRefreshScheduler ?? DefaultScheduler.Instance)))
+                .Select(text => !string.IsNullOrEmpty(text))
+                .DistinctUntilChanged();
+
+            var selectedRootEmojis = _emojiFilters.ToObservableChangeSet()
                 .AutoRefreshOnObservable(filter => filter.WhenAnyValue(e => e.ShowTasks))
-                .AutoRefreshOnObservable(filter => this.Search.WhenAnyValue(s => s.SearchText)
-                    .Throttle(TimeSpan.FromMilliseconds(SearchDefinition.DefaultThrottleMs), EmojiSearchRefreshScheduler ?? DefaultScheduler.Instance)
-                    .DistinctUntilChanged())
                 .ToCollection()
-                .Select(filter =>
+                .Select(filters => filters.Where(e => e.ShowTasks).ToArray());
+
+            static Func<TaskItemViewModel, bool> RootPredicate(EmojiFilter[] selected, bool searching)
+            {
+                bool Predicate(TaskItemViewModel task)
                 {
-                    bool Predicate(TaskItemViewModel task)
+                    if (selected.Length == 0)
+                        return searching || task.Parents.Count == 0;
+
+                    foreach (var item in selected)
                     {
-                        if (!string.IsNullOrEmpty(this.Search.SearchText))
+                        if (!searching)
                         {
-                            if (filter.All(e => !e.ShowTasks))
-                            {
-                                return true;
-                            }
-                            
-                            foreach (var item in filter.Where(e => e.ShowTasks))
-                            {
-                                if (string.IsNullOrEmpty(item?.Emoji)) continue;
-
-                                if (task.GetAllEmoji.Contains(item.Emoji) || (task.Title ?? "").Contains(item.Emoji))
-                                    return true;
-                            }
-                            return false;
-                        }
-                        
-                        if (filter.All(e => !e.ShowTasks))
-                        {
-                            return task.Parents.Count == 0;
+                            if (task.Id == item.Source?.Id) return true;
+                            continue;
                         }
 
-                        foreach (var item in filter.Where(e => e.ShowTasks))
-                        {
-                            if (task.Id == item.Source?.Id)
-                                return true;
-                        }
-
-                        return false;
+                        if (string.IsNullOrEmpty(item.Emoji)) continue;
+                        if (task.GetAllEmoji.Contains(item.Emoji) || (task.Title ?? "").Contains(item.Emoji))
+                            return true;
                     }
 
-                    return (Func<TaskItemViewModel, bool>)Predicate;
-                });
+                    return false;
+                }
+
+                return Predicate;
+            }
 
             var roadmapRootFilter = RoadmapEmoji.IncludeFilters.ToObservableChangeSet()
                 .AutoRefreshOnObservable(filter => filter.WhenAnyValue(e => e.ShowTasks, e => e.CatalogRevision))
@@ -1263,10 +1262,19 @@ namespace Unlimotion.ViewModel
             }, "AllTasksTree");
 
             var sharedRootActions = CompactStartupRootProjection ? CreateRootActions(deferRemoveCommand: true) : null;
-            var rootChanges = ObserveRootTaskChanges(taskRepository.Tasks.Connect(), CompactStartupRootProjection)
-                .Filter(allTasksStatusFilter)
-                .Filter(searchTopFilter)
-                .Filter(emojiRootFilter)
+            var rootCandidates = ObserveRootTaskChanges(taskRepository.Tasks.Connect(), CompactStartupRootProjection)
+                .Filter(allTasksStatusFilter);
+            // Apply one query snapshot on Android. Clearing text before the separate
+            // mode timer fires would briefly create a root wrapper for every child.
+            var filteredRoots = CompactStartupRootProjection
+                ? rootCandidates.Filter(selectedRootEmojis.CombineLatest(searchQueries, (selected, query) =>
+                {
+                    var isRoot = RootPredicate(selected, query.Searching);
+                    return new Func<TaskItemViewModel, bool>(task => isRoot(task) && query.Matches(task));
+                }))
+                : rootCandidates.Filter(searchTopFilter)
+                    .Filter(selectedRootEmojis.CombineLatest(searchingRoots, RootPredicate));
+            var rootChanges = filteredRoots
                 .Filter(emojiExcludeFilter)
                 .Transform(item => new TaskWrapperViewModel(null, item, sharedRootActions ?? CreateRootActions(false)))
                 .Sort(sortObservable)
