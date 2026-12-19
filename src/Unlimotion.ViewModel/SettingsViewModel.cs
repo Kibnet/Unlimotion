@@ -67,6 +67,7 @@ public partial class SettingsViewModel : IDisposable
     private readonly SshDirectoryResetCommand _resetSshKeyStoragePathCommand;
     private bool _copyTaskOutlineAsMarkdown;
     private bool _copyTaskOutlineDescription;
+    private bool _wrapTaskTitles;
     private bool _persistTaskTreeExpansionState;
     private bool _updateAutoCheckEnabled;
     private int _updateCheckIntervalValue;
@@ -142,6 +143,7 @@ public partial class SettingsViewModel : IDisposable
         _sshKeyStoragePath = _gitSettings.GetSection(nameof(GitSettings.SshKeyStoragePath)).Get<string>();
         _copyTaskOutlineAsMarkdown = _taskOutlineClipboardSettings.GetSection(TaskOutlineCopyAsMarkdownKey).Get<bool>();
         _copyTaskOutlineDescription = _taskOutlineClipboardSettings.GetSection(TaskOutlineCopyDescriptionKey).Get<bool>();
+        _wrapTaskTitles = _appearanceSettings.GetSection(AppearanceSettings.WrapTaskTitlesKey).Get<bool>();
         _persistTaskTreeExpansionState = _taskTreeExpansionStateSettings
             .GetSection(TaskTreeExpansionStateEnabledKey)
             .Get<bool>();
@@ -543,6 +545,16 @@ public partial class SettingsViewModel : IDisposable
         {
             _copyTaskOutlineDescription = value;
             _taskOutlineClipboardSettings.GetSection(TaskOutlineCopyDescriptionKey).Set(value);
+        }
+    }
+
+    public bool WrapTaskTitles
+    {
+        get => _wrapTaskTitles;
+        set
+        {
+            _wrapTaskTitles = value;
+            _appearanceSettings.GetSection(AppearanceSettings.WrapTaskTitlesKey).Set(value);
         }
     }
 

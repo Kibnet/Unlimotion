@@ -1103,6 +1103,38 @@ public class MainScreenLoadingUiTests
     }
 
     [Test]
+    public async Task CachedView_WrapsLongTitlesWhenEnabled()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            var row = new SavedTaskRow("task-1", new string('W', 94), "", Unlimotion.Domain.TaskStatus.Prepared, [], false);
+            var view = new SavedTaskView("AllTasks", "", "",
+                new SavedViewFilters([], [], [], [], null, false, null, null), [row], row, false, []);
+            using var context = TestMainWindowContext.Create(TimeSpan.Zero);
+            var vm = context.MainWindowViewModel;
+            vm.Settings.WrapTaskTitles = true;
+            var preview = new StartupTaskList(view, vm);
+            var window = CreateWindow(preview);
+            window.Width = 360;
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var title = preview.GetVisualDescendants().OfType<EmojiTextBlock>().First(t => t.EmojiText == row.Title);
+                await Assert.That(title.Bounds.Height).IsGreaterThan(32d);
+                await Assert.That(title.Bounds.Width).IsLessThan(360d);
+                await Assert.That(preview.SelectedItem).IsEqualTo(row);
+            }
+            finally
+            {
+                preview.StopObservingSearch();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Test]
     public async Task CachedView_TracksWindowThemeAfterAttachmentForListAndCard()
     {
         await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));

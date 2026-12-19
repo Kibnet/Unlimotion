@@ -694,4 +694,5 @@ ID: {1}</value></data>
   <data name="QuickCreateRoot" xml:space="preserve"><value>Без родителя</value></data>
   <data name="QuickCreateStale" xml:space="preserve"><value>Задачи изменились. Закройте форму и выберите родителя заново.</value></data>
   <data name="QuickCreateFailed" xml:space="preserve"><value>Не удалось подтвердить создание. Проверьте список перед повтором.</value></data>
+  <data name="WrapTaskTitles" xml:space="preserve"><value>Переносить названия задач в списках</value></data>
 </root>

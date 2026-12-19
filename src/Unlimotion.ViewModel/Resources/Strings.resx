@@ -694,4 +694,5 @@ ID: {1}</value></data>
   <data name="QuickCreateRoot" xml:space="preserve"><value>No parent</value></data>
   <data name="QuickCreateStale" xml:space="preserve"><value>Tasks changed. Close this form and choose the parent again.</value></data>
   <data name="QuickCreateFailed" xml:space="preserve"><value>Could not confirm creation. Check your tasks before trying again.</value></data>
+  <data name="WrapTaskTitles" xml:space="preserve"><value>Wrap task titles in lists</value></data>
 </root>

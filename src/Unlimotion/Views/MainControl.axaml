@@ -695,6 +695,37 @@
             <Setter Property="Height" Value="12"/>
             <Setter Property="Foreground" Value="#B3261E"/>
         </Style>
+        <Style Selector="unlimotion|EmojiTextBlock.TaskListTitle.SingleLine">
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </Style>
+        <Style Selector="Grid.WrapTitles TreeView.TaskTree">
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+        </Style>
+        <Style Selector="Grid.WrapTitles TreeView.TaskTree unlimotion|EmojiTextBlock.TaskListTitle">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="TextTrimming" Value="None"/>
+        </Style>
+        <Style Selector="Grid.WrapTitles TreeView.TaskTree Grid.TaskListContent">
+            <Setter Property="Margin" Value="0,0,28,0"/>
+        </Style>
+        <Style Selector="Grid.TaskListTitleHost">
+            <Setter Property="Grid.Column" Value="2"/>
+        </Style>
+        <Style Selector="Grid.WrapTitles TreeView.TaskTree WrapPanel.TaskListMetadata">
+            <Setter Property="Grid.ColumnSpan" Value="2"/>
+        </Style>
+        <Style Selector="Grid.WrapTitles TreeView.TaskTree Grid.TaskListTitleHost">
+            <Setter Property="Grid.Column" Value="1"/>
+            <Setter Property="Grid.ColumnSpan" Value="2"/>
+            <Setter Property="Grid.Row" Value="1"/>
+        </Style>
+        <Style Selector="Grid.WrapTitles TreeView.TaskTree Label.TaskListEmoji">
+            <Setter Property="ContentTemplate">
+                <DataTemplate x:CompileBindings="False">
+                    <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                </DataTemplate>
+            </Setter>
+        </Style>
         <Style Selector="TreeView.TaskTree">
             <Setter Property="Focusable" Value="True"/>
             <Setter Property="ContextMenu">
@@ -802,7 +833,7 @@
                            AutomationProperties.AutomationId="TaskRepeaterListMarker"
                            Margin="4,0,4,0"
                            VerticalAlignment="Center" />
-                <unlimotion:EmojiTextBlock Grid.Column="2" EmojiText="{Binding Title}" VerticalAlignment="Center" HorizontalAlignment="Left" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="InlineTaskTitleTextBlock" Classes.IsWanted="{Binding Wanted}" Classes.IsCanBeCompleted="{Binding !IsCanBeCompleted}" PointerPressed="InlineTaskTitleText_OnPointerPressed"  />
+                <unlimotion:EmojiTextBlock Grid.Column="2" EmojiText="{Binding Title}" VerticalAlignment="Center" HorizontalAlignment="Left" Classes="TaskListTitle SingleLine" AutomationProperties.AutomationId="InlineTaskTitleTextBlock" Classes.IsWanted="{Binding Wanted}" Classes.IsCanBeCompleted="{Binding !IsCanBeCompleted}" PointerPressed="InlineTaskTitleText_OnPointerPressed"  />
             </Grid>
         </DataTemplate>
         <DataTemplate DataType="viewModel:TaskWrapperViewModel">
@@ -850,7 +881,7 @@
         <KeyBinding Gesture="Ctrl+D" Command="{Binding CompleteCurrentTaskCommand}"/>
     </UserControl.KeyBindings>
 
-    <Grid x:Name="MainLayout" RowDefinitions="Auto,*">
+    <Grid x:Name="MainLayout" RowDefinitions="Auto,*" Classes.WrapTitles="{Binding Settings.WrapTaskTitles}">
         <!--Адрес-->
         <Grid Grid.Row="0" Grid.ColumnSpan="2" Margin="10,5" ColumnDefinitions="*,Auto" ColumnSpacing="8">
             <unlimotion:EmojiTextBlock x:Name="BreadcrumbsTextBlock"
@@ -1173,19 +1204,21 @@
                                 <TreeView.ItemTemplate>
                                     <TreeDataTemplate DataType="viewModel:TaskWrapperViewModel" ItemsSource="{Binding SubTasks}">
                                         <Grid DoubleTapped="TaskTree_OnDoubleTapped" Background="Transparent">
-                                            <Grid ColumnDefinitions="Auto, Auto, Auto, Auto,*" DragDrop.AllowDrop="True" PointerPressed="InputElement_OnPointerPressed" PointerMoved="InputElement_OnPointerMoved" PointerReleased="InputElement_OnPointerReleased">
-                                                <unlimotion:TaskStatusPicker Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
-                                                <Label Grid.Column="1" Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.CreatedDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
-                                                <Label Grid.Column="2" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="3"
-                                                           Text="{Binding TaskItem.RepeaterListMarker}"
-                                                           IsVisible="{Binding TaskItem.IsHaveRepeater}"
-                                                           ToolTip.Tip="{Binding TaskItem.RepeaterListMarkerToolTip}"
-                                                           AutomationProperties.AutomationId="TaskRepeaterListMarker"
-                                                           Margin="4,0,4,0"
-                                                           VerticalAlignment="Center" />
-                                                <Grid Grid.Column="4" VerticalAlignment="Center">
-                                                    <unlimotion:EmojiTextBlock EmojiText="{Binding TaskItem.Title}" VerticalAlignment="Center" HorizontalAlignment="Left" AutomationProperties.AutomationId="InlineTaskTitleTextBlock" Classes.IsWanted="{Binding TaskItem.Wanted}" PointerPressed="InlineTaskTitleText_OnPointerPressed"/>
+                                            <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto" Classes="TaskListContent" DragDrop.AllowDrop="True" PointerPressed="InputElement_OnPointerPressed" PointerMoved="InputElement_OnPointerMoved" PointerReleased="InputElement_OnPointerReleased">
+                                                <unlimotion:TaskStatusPicker Grid.RowSpan="2" Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
+                                                <WrapPanel Classes="TaskListMetadata" Grid.Column="1" VerticalAlignment="Center">
+                                                    <Label Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.CreatedDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
+                                                    <Label Classes="TaskListEmoji" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
+                                                    <TextBlock
+                                                               Text="{Binding TaskItem.RepeaterListMarker}"
+                                                               IsVisible="{Binding TaskItem.IsHaveRepeater}"
+                                                               ToolTip.Tip="{Binding TaskItem.RepeaterListMarkerToolTip}"
+                                                               AutomationProperties.AutomationId="TaskRepeaterListMarker"
+                                                               Margin="4,0,4,0"
+                                                               VerticalAlignment="Center" />
+                                                </WrapPanel>
+                                                <Grid Classes="TaskListTitleHost" VerticalAlignment="Center">
+                                                    <unlimotion:EmojiTextBlock EmojiText="{Binding TaskItem.Title}" VerticalAlignment="Center" HorizontalAlignment="Left" Classes="TaskListTitle" AutomationProperties.AutomationId="InlineTaskTitleTextBlock" Classes.IsWanted="{Binding TaskItem.Wanted}" PointerPressed="InlineTaskTitleText_OnPointerPressed"/>
                                                 </Grid>
                                             </Grid>
                                             <Button Classes="TaskRowRemoveButton"
@@ -1302,19 +1335,21 @@
                                 <TreeView.ItemTemplate>
                                     <TreeDataTemplate DataType="viewModel:TaskWrapperViewModel" ItemsSource="{Binding SubTasks}">
                                         <Grid DoubleTapped="TaskTree_OnDoubleTapped" Background="Transparent">
-                                            <Grid ColumnDefinitions="Auto, Auto, Auto, Auto,*" DragDrop.AllowDrop="True" PointerPressed="InputElement_OnPointerPressed" PointerMoved="InputElement_OnPointerMoved" PointerReleased="InputElement_OnPointerReleased">
-                                                <unlimotion:TaskStatusPicker Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
-                                                <Label Grid.Column="1" Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.UpdatedDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
-                                                <Label Grid.Column="2" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="3"
-                                                           Text="{Binding TaskItem.RepeaterListMarker}"
-                                                           IsVisible="{Binding TaskItem.IsHaveRepeater}"
-                                                           ToolTip.Tip="{Binding TaskItem.RepeaterListMarkerToolTip}"
-                                                           AutomationProperties.AutomationId="TaskRepeaterListMarker"
-                                                           Margin="4,0,4,0"
-                                                           VerticalAlignment="Center" />
-                                                <Grid Grid.Column="4" VerticalAlignment="Center">
-                                                    <unlimotion:EmojiTextBlock EmojiText="{Binding TaskItem.Title}" VerticalAlignment="Center" HorizontalAlignment="Left" AutomationProperties.AutomationId="InlineTaskTitleTextBlock" Classes.IsWanted="{Binding TaskItem.Wanted}" PointerPressed="InlineTaskTitleText_OnPointerPressed"/>
+                                            <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto" Classes="TaskListContent" DragDrop.AllowDrop="True" PointerPressed="InputElement_OnPointerPressed" PointerMoved="InputElement_OnPointerMoved" PointerReleased="InputElement_OnPointerReleased">
+                                                <unlimotion:TaskStatusPicker Grid.RowSpan="2" Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
+                                                <WrapPanel Classes="TaskListMetadata" Grid.Column="1" VerticalAlignment="Center">
+                                                    <Label Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.UpdatedDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
+                                                    <Label Classes="TaskListEmoji" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
+                                                    <TextBlock
+                                                               Text="{Binding TaskItem.RepeaterListMarker}"
+                                                               IsVisible="{Binding TaskItem.IsHaveRepeater}"
+                                                               ToolTip.Tip="{Binding TaskItem.RepeaterListMarkerToolTip}"
+                                                               AutomationProperties.AutomationId="TaskRepeaterListMarker"
+                                                               Margin="4,0,4,0"
+                                                               VerticalAlignment="Center" />
+                                                </WrapPanel>
+                                                <Grid Classes="TaskListTitleHost" VerticalAlignment="Center">
+                                                    <unlimotion:EmojiTextBlock EmojiText="{Binding TaskItem.Title}" VerticalAlignment="Center" HorizontalAlignment="Left" Classes="TaskListTitle" AutomationProperties.AutomationId="InlineTaskTitleTextBlock" Classes.IsWanted="{Binding TaskItem.Wanted}" PointerPressed="InlineTaskTitleText_OnPointerPressed"/>
                                                 </Grid>
                                             </Grid>
                                             <Button Classes="TaskRowRemoveButton"
@@ -1424,18 +1459,20 @@
                                 <TreeView.ItemTemplate>
                                     <TreeDataTemplate DataType="viewModel:TaskWrapperViewModel" ItemsSource="{Binding SubTasks}">
                                         <Grid DoubleTapped="TaskTree_OnDoubleTapped" Background="Transparent">
-                                            <Grid ColumnDefinitions="Auto, Auto, Auto,*" DragDrop.AllowDrop="True" PointerPressed="InputElement_OnPointerPressed" PointerMoved="InputElement_OnPointerMoved" PointerReleased="InputElement_OnPointerReleased">
-                                                <unlimotion:TaskStatusPicker Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
-                                                <Label Grid.Column="1" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="2"
-                                                           Text="{Binding TaskItem.RepeaterListMarker}"
-                                                           IsVisible="{Binding TaskItem.IsHaveRepeater}"
-                                                           ToolTip.Tip="{Binding TaskItem.RepeaterListMarkerToolTip}"
-                                                           AutomationProperties.AutomationId="TaskRepeaterListMarker"
-                                                           Margin="4,0,4,0"
-                                                           VerticalAlignment="Center" />
-                                                <Grid Grid.Column="3" VerticalAlignment="Center">
-                                                    <unlimotion:EmojiTextBlock EmojiText="{Binding TaskItem.Title}" VerticalAlignment="Center" HorizontalAlignment="Left" AutomationProperties.AutomationId="InlineTaskTitleTextBlock" Classes.IsWanted="{Binding TaskItem.Wanted}" PointerPressed="InlineTaskTitleText_OnPointerPressed"/>
+                                            <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto" Classes="TaskListContent" DragDrop.AllowDrop="True" PointerPressed="InputElement_OnPointerPressed" PointerMoved="InputElement_OnPointerMoved" PointerReleased="InputElement_OnPointerReleased">
+                                                <unlimotion:TaskStatusPicker Grid.RowSpan="2" Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
+                                                <WrapPanel Classes="TaskListMetadata" Grid.Column="1" VerticalAlignment="Center">
+                                                    <Label Classes="TaskListEmoji" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
+                                                    <TextBlock
+                                                               Text="{Binding TaskItem.RepeaterListMarker}"
+                                                               IsVisible="{Binding TaskItem.IsHaveRepeater}"
+                                                               ToolTip.Tip="{Binding TaskItem.RepeaterListMarkerToolTip}"
+                                                               AutomationProperties.AutomationId="TaskRepeaterListMarker"
+                                                               Margin="4,0,4,0"
+                                                               VerticalAlignment="Center" />
+                                                </WrapPanel>
+                                                <Grid Classes="TaskListTitleHost" VerticalAlignment="Center">
+                                                    <unlimotion:EmojiTextBlock EmojiText="{Binding TaskItem.Title}" VerticalAlignment="Center" HorizontalAlignment="Left" Classes="TaskListTitle" AutomationProperties.AutomationId="InlineTaskTitleTextBlock" Classes.IsWanted="{Binding TaskItem.Wanted}" PointerPressed="InlineTaskTitleText_OnPointerPressed"/>
                                                 </Grid>
                                             </Grid>
                                             <Button Classes="TaskRowRemoveButton"
@@ -1533,26 +1570,28 @@
                                 <TreeView.ItemTemplate>
                                     <TreeDataTemplate DataType="viewModel:TaskWrapperViewModel" ItemsSource="{Binding SubTasks}">
                                         <Grid DoubleTapped="TaskTree_OnDoubleTapped" Background="Transparent">
-                                            <Grid ColumnDefinitions="Auto, Auto, Auto, Auto, Auto,*" DragDrop.AllowDrop="True" PointerPressed="InputElement_OnPointerPressed" PointerMoved="InputElement_OnPointerMoved" PointerReleased="InputElement_OnPointerReleased">
-                                                <unlimotion:TaskStatusPicker Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
-                                                <Label Grid.Column="1"
-                                                       Classes="TaskTreeMetaLabel"
-                                                       Content="{Binding TaskItem.StartedLocalDateTime, StringFormat={}{0:yyyy.MM.dd HH:mm}}"
-                                                       Foreground="{StaticResource AccentButtonBackground}"
-                                                       FontFamily="Consolas"
-                                                       VerticalAlignment="Center"
-                                                       AutomationProperties.AutomationId="InProgressStartedDateLabel" />
-                                                <Label Grid.Column="2" Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.InProgressElapsed}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" AutomationProperties.AutomationId="InProgressElapsedLabel" />
-                                                <Label Grid.Column="3" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="4"
-                                                           Text="{Binding TaskItem.RepeaterListMarker}"
-                                                           IsVisible="{Binding TaskItem.IsHaveRepeater}"
-                                                           ToolTip.Tip="{Binding TaskItem.RepeaterListMarkerToolTip}"
-                                                           AutomationProperties.AutomationId="TaskRepeaterListMarker"
-                                                           Margin="4,0,4,0"
-                                                           VerticalAlignment="Center" />
-                                                <Grid Grid.Column="5" VerticalAlignment="Center">
-                                                    <unlimotion:EmojiTextBlock EmojiText="{Binding TaskItem.Title}" VerticalAlignment="Center" HorizontalAlignment="Left" AutomationProperties.AutomationId="InlineTaskTitleTextBlock" Classes.IsWanted="{Binding TaskItem.Wanted}" PointerPressed="InlineTaskTitleText_OnPointerPressed"/>
+                                            <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto" Classes="TaskListContent" DragDrop.AllowDrop="True" PointerPressed="InputElement_OnPointerPressed" PointerMoved="InputElement_OnPointerMoved" PointerReleased="InputElement_OnPointerReleased">
+                                                <unlimotion:TaskStatusPicker Grid.RowSpan="2" Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
+                                                <WrapPanel Classes="TaskListMetadata" Grid.Column="1" VerticalAlignment="Center">
+                                                    <Label
+                                                           Classes="TaskTreeMetaLabel"
+                                                           Content="{Binding TaskItem.StartedLocalDateTime, StringFormat={}{0:yyyy.MM.dd HH:mm}}"
+                                                           Foreground="{StaticResource AccentButtonBackground}"
+                                                           FontFamily="Consolas"
+                                                           VerticalAlignment="Center"
+                                                           AutomationProperties.AutomationId="InProgressStartedDateLabel" />
+                                                    <Label Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.InProgressElapsed}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" AutomationProperties.AutomationId="InProgressElapsedLabel" />
+                                                    <Label Classes="TaskListEmoji" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
+                                                    <TextBlock
+                                                               Text="{Binding TaskItem.RepeaterListMarker}"
+                                                               IsVisible="{Binding TaskItem.IsHaveRepeater}"
+                                                               ToolTip.Tip="{Binding TaskItem.RepeaterListMarkerToolTip}"
+                                                               AutomationProperties.AutomationId="TaskRepeaterListMarker"
+                                                               Margin="4,0,4,0"
+                                                               VerticalAlignment="Center" />
+                                                </WrapPanel>
+                                                <Grid Classes="TaskListTitleHost" VerticalAlignment="Center">
+                                                    <unlimotion:EmojiTextBlock EmojiText="{Binding TaskItem.Title}" VerticalAlignment="Center" HorizontalAlignment="Left" Classes="TaskListTitle" AutomationProperties.AutomationId="InlineTaskTitleTextBlock" Classes.IsWanted="{Binding TaskItem.Wanted}" PointerPressed="InlineTaskTitleText_OnPointerPressed"/>
                                                 </Grid>
                                             </Grid>
                                             <Button Classes="TaskRowRemoveButton"
@@ -1669,20 +1708,22 @@
                                 <TreeView.ItemTemplate>
                                     <TreeDataTemplate DataType="viewModel:TaskWrapperViewModel" ItemsSource="{Binding SubTasks}">
                                         <Grid DoubleTapped="TaskTree_OnDoubleTapped" Background="Transparent">
-                                            <Grid ColumnDefinitions="Auto, Auto, Auto, Auto,*" DragDrop.AllowDrop="True" PointerPressed="InputElement_OnPointerPressed" PointerMoved="InputElement_OnPointerMoved" PointerReleased="InputElement_OnPointerReleased">
-                                                <unlimotion:TaskStatusPicker Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
-                                                <Label Grid.Column="1" Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.CompletedDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
-                                                <Label Grid.Column="1" Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.ArchiveDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
-                                                <Label Grid.Column="2" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="3"
-                                                           Text="{Binding TaskItem.RepeaterListMarker}"
-                                                           IsVisible="{Binding TaskItem.IsHaveRepeater}"
-                                                           ToolTip.Tip="{Binding TaskItem.RepeaterListMarkerToolTip}"
-                                                           AutomationProperties.AutomationId="TaskRepeaterListMarker"
-                                                           Margin="4,0,4,0"
-                                                           VerticalAlignment="Center" />
-                                                <Grid Grid.Column="4" VerticalAlignment="Center">
-                                                    <unlimotion:EmojiTextBlock EmojiText="{Binding TaskItem.Title}" VerticalAlignment="Center" HorizontalAlignment="Left" AutomationProperties.AutomationId="InlineTaskTitleTextBlock" Classes.IsWanted="{Binding TaskItem.Wanted}" PointerPressed="InlineTaskTitleText_OnPointerPressed"/>
+                                            <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto" Classes="TaskListContent" DragDrop.AllowDrop="True" PointerPressed="InputElement_OnPointerPressed" PointerMoved="InputElement_OnPointerMoved" PointerReleased="InputElement_OnPointerReleased">
+                                                <unlimotion:TaskStatusPicker Grid.RowSpan="2" Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
+                                                <WrapPanel Classes="TaskListMetadata" Grid.Column="1" VerticalAlignment="Center">
+                                                    <Label Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.CompletedDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
+                                                    <Label Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.ArchiveDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
+                                                    <Label Classes="TaskListEmoji" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
+                                                    <TextBlock
+                                                               Text="{Binding TaskItem.RepeaterListMarker}"
+                                                               IsVisible="{Binding TaskItem.IsHaveRepeater}"
+                                                               ToolTip.Tip="{Binding TaskItem.RepeaterListMarkerToolTip}"
+                                                               AutomationProperties.AutomationId="TaskRepeaterListMarker"
+                                                               Margin="4,0,4,0"
+                                                               VerticalAlignment="Center" />
+                                                </WrapPanel>
+                                                <Grid Classes="TaskListTitleHost" VerticalAlignment="Center">
+                                                    <unlimotion:EmojiTextBlock EmojiText="{Binding TaskItem.Title}" VerticalAlignment="Center" HorizontalAlignment="Left" Classes="TaskListTitle" AutomationProperties.AutomationId="InlineTaskTitleTextBlock" Classes.IsWanted="{Binding TaskItem.Wanted}" PointerPressed="InlineTaskTitleText_OnPointerPressed"/>
                                                 </Grid>
                                             </Grid>
                                             <Button Classes="TaskRowRemoveButton"
@@ -1799,20 +1840,22 @@
                                 <TreeView.ItemTemplate>
                                     <TreeDataTemplate DataType="viewModel:TaskWrapperViewModel" ItemsSource="{Binding SubTasks}">
                                         <Grid DoubleTapped="TaskTree_OnDoubleTapped" Background="Transparent">
-                                            <Grid ColumnDefinitions="Auto, Auto, Auto, Auto,*" DragDrop.AllowDrop="True" PointerPressed="InputElement_OnPointerPressed" PointerMoved="InputElement_OnPointerMoved" PointerReleased="InputElement_OnPointerReleased">
-                                                <unlimotion:TaskStatusPicker Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
-                                                <Label Grid.Column="1" Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.CompletedDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
-                                                <Label Grid.Column="1" Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.ArchiveDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
-                                                <Label Grid.Column="2" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="3"
-                                                           Text="{Binding TaskItem.RepeaterListMarker}"
-                                                           IsVisible="{Binding TaskItem.IsHaveRepeater}"
-                                                           ToolTip.Tip="{Binding TaskItem.RepeaterListMarkerToolTip}"
-                                                           AutomationProperties.AutomationId="TaskRepeaterListMarker"
-                                                           Margin="4,0,4,0"
-                                                           VerticalAlignment="Center" />
-                                                <Grid Grid.Column="4" VerticalAlignment="Center">
-                                                    <unlimotion:EmojiTextBlock EmojiText="{Binding TaskItem.Title}" VerticalAlignment="Center" HorizontalAlignment="Left" AutomationProperties.AutomationId="InlineTaskTitleTextBlock" Classes.IsWanted="{Binding TaskItem.Wanted}" PointerPressed="InlineTaskTitleText_OnPointerPressed"/>
+                                            <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto" Classes="TaskListContent" DragDrop.AllowDrop="True" PointerPressed="InputElement_OnPointerPressed" PointerMoved="InputElement_OnPointerMoved" PointerReleased="InputElement_OnPointerReleased">
+                                                <unlimotion:TaskStatusPicker Grid.RowSpan="2" Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
+                                                <WrapPanel Classes="TaskListMetadata" Grid.Column="1" VerticalAlignment="Center">
+                                                    <Label Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.CompletedDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
+                                                    <Label Classes="TaskTreeMetaLabel" Content="{Binding TaskItem.ArchiveDateTime, StringFormat={}{0:yyyy.MM.dd}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
+                                                    <Label Classes="TaskListEmoji" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
+                                                    <TextBlock
+                                                               Text="{Binding TaskItem.RepeaterListMarker}"
+                                                               IsVisible="{Binding TaskItem.IsHaveRepeater}"
+                                                               ToolTip.Tip="{Binding TaskItem.RepeaterListMarkerToolTip}"
+                                                               AutomationProperties.AutomationId="TaskRepeaterListMarker"
+                                                               Margin="4,0,4,0"
+                                                               VerticalAlignment="Center" />
+                                                </WrapPanel>
+                                                <Grid Classes="TaskListTitleHost" VerticalAlignment="Center">
+                                                    <unlimotion:EmojiTextBlock EmojiText="{Binding TaskItem.Title}" VerticalAlignment="Center" HorizontalAlignment="Left" Classes="TaskListTitle" AutomationProperties.AutomationId="InlineTaskTitleTextBlock" Classes.IsWanted="{Binding TaskItem.Wanted}" PointerPressed="InlineTaskTitleText_OnPointerPressed"/>
                                                 </Grid>
                                             </Grid>
                                             <Button Classes="TaskRowRemoveButton"
@@ -1910,19 +1953,21 @@
                                 <TreeView.ItemTemplate>
                                     <TreeDataTemplate DataType="viewModel:TaskWrapperViewModel" ItemsSource="{Binding SubTasks}">
                                         <Grid DoubleTapped="TaskTree_OnDoubleTapped" Background="Transparent">
-                                            <Grid ColumnDefinitions="Auto, Auto, Auto, Auto,*" DragDrop.AllowDrop="True" PointerPressed="InputElement_OnPointerPressed" PointerMoved="InputElement_OnPointerMoved" PointerReleased="InputElement_OnPointerReleased">
-                                                <unlimotion:TaskStatusPicker Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
-                                                <Label Grid.Column="1" Classes="TaskTreeMetaLabel" Content="{Binding SpecialDateTime, StringFormat={}{0:yyyy.MM.dd HH:mm:ss}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
-                                                <Label Grid.Column="2" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="3"
-                                                           Text="{Binding TaskItem.RepeaterListMarker}"
-                                                           IsVisible="{Binding TaskItem.IsHaveRepeater}"
-                                                           ToolTip.Tip="{Binding TaskItem.RepeaterListMarkerToolTip}"
-                                                           AutomationProperties.AutomationId="TaskRepeaterListMarker"
-                                                           Margin="4,0,4,0"
-                                                           VerticalAlignment="Center" />
-                                                <Grid Grid.Column="4" VerticalAlignment="Center">
-                                                    <unlimotion:EmojiTextBlock EmojiText="{Binding TaskItem.Title}" VerticalAlignment="Center" HorizontalAlignment="Left" AutomationProperties.AutomationId="InlineTaskTitleTextBlock" Classes.IsWanted="{Binding TaskItem.Wanted}" Classes.IsCanBeCompleted="{Binding !TaskItem.IsCanBeCompleted}" PointerPressed="InlineTaskTitleText_OnPointerPressed"/>
+                                            <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto" Classes="TaskListContent" DragDrop.AllowDrop="True" PointerPressed="InputElement_OnPointerPressed" PointerMoved="InputElement_OnPointerMoved" PointerReleased="InputElement_OnPointerReleased">
+                                                <unlimotion:TaskStatusPicker Grid.RowSpan="2" Task="{Binding TaskItem}" VerticalAlignment="Center" AutomationProperties.AutomationId="TaskStatusButton" />
+                                                <WrapPanel Classes="TaskListMetadata" Grid.Column="1" VerticalAlignment="Center">
+                                                    <Label Classes="TaskTreeMetaLabel" Content="{Binding SpecialDateTime, StringFormat={}{0:yyyy.MM.dd HH:mm:ss}}" Foreground="{StaticResource AccentButtonBackground}" FontFamily="Consolas" VerticalAlignment="Center" />
+                                                    <Label Classes="TaskListEmoji" Content="{Binding TaskItem.GetAllEmoji}" VerticalAlignment="Center" />
+                                                    <TextBlock
+                                                               Text="{Binding TaskItem.RepeaterListMarker}"
+                                                               IsVisible="{Binding TaskItem.IsHaveRepeater}"
+                                                               ToolTip.Tip="{Binding TaskItem.RepeaterListMarkerToolTip}"
+                                                               AutomationProperties.AutomationId="TaskRepeaterListMarker"
+                                                               Margin="4,0,4,0"
+                                                               VerticalAlignment="Center" />
+                                                </WrapPanel>
+                                                <Grid Classes="TaskListTitleHost" VerticalAlignment="Center">
+                                                    <unlimotion:EmojiTextBlock EmojiText="{Binding TaskItem.Title}" VerticalAlignment="Center" HorizontalAlignment="Left" Classes="TaskListTitle" AutomationProperties.AutomationId="InlineTaskTitleTextBlock" Classes.IsWanted="{Binding TaskItem.Wanted}" Classes.IsCanBeCompleted="{Binding !TaskItem.IsCanBeCompleted}" PointerPressed="InlineTaskTitleText_OnPointerPressed"/>
                                                 </Grid>
                                             </Grid>
                                             <Button Classes="TaskRowRemoveButton"

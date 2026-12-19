@@ -6,6 +6,7 @@ public static class AppearanceSettings
 {
     public const string SectionName = "Appearance";
     public const string ThemeKey = "Theme";
+    public const string WrapTaskTitlesKey = "WrapTaskTitles";
     public const string FontSizeKey = "FontSize";
     public const string LanguageKey = "Language";
     public const string SystemTheme = "System";
