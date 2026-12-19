@@ -498,14 +498,25 @@ namespace Unlimotion.Views
             // Keep actions on the first state row on phones; retain the familiar
             // ancestor trail → ID → actions order when the card has enough width.
             var children = TaskHeaderStateRowPanel.Children;
-            var currentIndex = children.IndexOf(TaskHeaderCommands);
-            var targetIndex = isCompact
-                ? children.IndexOf(TaskHeaderAncestorTrail)
-                : children.IndexOf(TaskHeaderId) + 1;
-            if (currentIndex < targetIndex)
-                targetIndex--;
-            if (currentIndex != targetIndex)
-                children.Move(currentIndex, targetIndex);
+            // The copy label may wrap without moving the menu away from the ID.
+            if (isCompact)
+            {
+                MoveNextTo(TaskHeaderCopyLink, TaskHeaderAncestorTrail, before: true);
+                MoveNextTo(TaskHeaderCommands, TaskHeaderCopyLink, before: true);
+            }
+            else
+            {
+                MoveNextTo(TaskHeaderCommands, TaskHeaderId, before: false);
+                MoveNextTo(TaskHeaderCopyLink, TaskHeaderCommands, before: false);
+            }
+
+            void MoveNextTo(Control child, Control anchor, bool before)
+            {
+                var current = children.IndexOf(child);
+                var target = children.IndexOf(anchor) + (before ? 0 : 1);
+                if (current < target) target--;
+                if (current != target) children.Move(current, target);
+            }
         }
 
         private void ApplyTaskDetailsMeasuredWidths(double detailsWidth, bool isCompact)
@@ -1791,6 +1802,48 @@ namespace Unlimotion.Views
             _expandedTaskHistoryField?.CollapseDetails();
             _expandedTaskHistoryField = null;
             TaskHistory.ClearDetails();
+        }
+
+        internal static string? GetTaskLinkText(string? id)
+        {
+            var text = $"{TaskDeepLink.Scheme}://{TaskDeepLink.TaskHost}/{id}";
+            return TaskDeepLink.TryParse(text, out var link) &&
+                   string.Equals(link!.TaskId, id, StringComparison.Ordinal)
+                ? link.Uri.AbsoluteUri : null;
+        }
+
+        private async void CopyTaskLink_OnClick(object? sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (DataContext is not MainWindowViewModel vm) return;
+            if (sender is not Button { DataContext: TaskItemViewModel task } ||
+                !ReferenceEquals(task, vm.CurrentTaskItem) || task.IsMissingFromStorage ||
+                vm.IsCheckingCachedTasks || vm.Settings.IsSourceMutationBlocked ||
+                vm.taskRepository is null || GetTaskLinkText(task.Id) is not { } link ||
+                vm.taskRepository.Tasks.Lookup(task.Id) is not { HasValue: true } entry ||
+                !ReferenceEquals(task, entry.Value))
+            {
+                vm.ManagerWrapper?.ErrorToast(L10n.Get("TaskLinkUnavailable"));
+                return;
+            }
+
+            try
+            {
+                var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+                if (clipboard is null)
+                {
+                    vm.ManagerWrapper?.ErrorToast(L10n.Get("ClipboardUnavailable"));
+                    return;
+                }
+                await clipboard.SetTextAsync(link);
+            }
+            catch (Exception)
+            {
+                vm.ManagerWrapper?.ErrorToast(L10n.Get("ClipboardUnavailable"));
+                return;
+            }
+
+            vm.ManagerWrapper?.SuccessToast(L10n.Get("TaskLinkCopied"));
         }
 
         private async void TaskHistoryCopyCommit_OnClick(object? sender, RoutedEventArgs e)

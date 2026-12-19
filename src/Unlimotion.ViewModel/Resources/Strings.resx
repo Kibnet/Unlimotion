@@ -88,6 +88,10 @@
   <data name="Browse" xml:space="preserve"><value>Browse</value></data>
   <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="CannotGetAbsolutePath" xml:space="preserve"><value>Cannot get absolute path.</value></data>
+  <data name="CopyTaskLink" xml:space="preserve"><value>Copy task link</value></data>
+  <data name="CopyTaskLinkTip" xml:space="preserve"><value>Open the copied link in the space containing this task.</value></data>
+  <data name="TaskLinkCopied" xml:space="preserve"><value>Task link copied.</value></data>
+  <data name="TaskLinkUnavailable" xml:space="preserve"><value>Cannot copy a link to this task.</value></data>
   <data name="ClipboardUnavailable" xml:space="preserve"><value>Clipboard is unavailable.</value></data>
   <data name="CloneTasksHeader" xml:space="preserve"><value>Clone tasks</value></data>
   <data name="CloneTasksMessage" xml:space="preserve"><value>Are you sure you want to clone {0} selected tasks into "{1}"?</value></data>

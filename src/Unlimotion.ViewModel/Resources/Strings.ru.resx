@@ -88,6 +88,10 @@
   <data name="Browse" xml:space="preserve"><value>Выбрать</value></data>
   <data name="Cancel" xml:space="preserve"><value>Отмена</value></data>
   <data name="CannotGetAbsolutePath" xml:space="preserve"><value>Не удалось получить абсолютный путь.</value></data>
+  <data name="CopyTaskLink" xml:space="preserve"><value>Копировать ссылку</value></data>
+  <data name="CopyTaskLinkTip" xml:space="preserve"><value>Открывайте ссылку в пространстве, где находится задача.</value></data>
+  <data name="TaskLinkCopied" xml:space="preserve"><value>Ссылка на задачу скопирована.</value></data>
+  <data name="TaskLinkUnavailable" xml:space="preserve"><value>Не удалось получить ссылку на задачу.</value></data>
   <data name="ClipboardUnavailable" xml:space="preserve"><value>Буфер обмена недоступен.</value></data>
   <data name="CloneTasksHeader" xml:space="preserve"><value>Клонировать задачи</value></data>
   <data name="CloneTasksMessage" xml:space="preserve"><value>Клонировать {0} выбранных задач в "{1}"?</value></data>
