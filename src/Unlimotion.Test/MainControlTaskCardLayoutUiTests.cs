@@ -84,6 +84,40 @@ public class MainControlTaskCardLayoutUiTests
     ];
 
     [Test]
+    public async Task CurrentTaskCard_CapitalizationIsOnlyAHintForTitles()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            ResetTaskCardLayoutSharedState();
+            var fixture = new MainWindowViewModelFixture();
+            Window? window = null;
+            try
+            {
+                const string link = "unlimotion://task/lowerCase";
+                var (view, createdWindow) = await CreateArrangedMainControlAsync(
+                    fixture, 1400, 900, configureCurrentTask: task => task.Title = link);
+                window = createdWindow;
+                var title = FindControlByAutomationId<TextBox>(view, "CurrentTaskTitleTextBox");
+                var description = FindControlByAutomationId<TextBox>(view, "CurrentTaskDescriptionTextBox");
+                await Assert.That(TextInputOptions.GetAutoCapitalization(title)).IsTrue();
+                await Assert.That(TextInputOptions.GetAutoCapitalization(description)).IsFalse();
+                await Assert.That(title.Text).IsEqualTo(link);
+                await Assert.That(title.Focus()).IsTrue();
+                title.SelectAll();
+                window.KeyTextInput("dir/MixedCase.md");
+                RunLayoutJobs();
+                await Assert.That(title.Text).IsEqualTo("dir/MixedCase.md");
+            }
+            finally
+            {
+                CloseWindow(window);
+                await fixture.CleanTasksAsync();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Test]
     public async Task CurrentTaskCard_EnterIsMultilineOnlyInDescription()
     {
         await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));

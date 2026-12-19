@@ -12,6 +12,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.TextInput;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
@@ -1005,6 +1006,7 @@ public class MainControlTreeCommandsUiTests
                 var inlineEditor = WaitForInlineTitleEditor(view, MainWindowViewModelFixture.RootTask2Id);
                 var clickFocused = WaitFor(() => IsFocused(window, inlineEditor));
                 await Assert.That(clickFocused).IsTrue();
+                await Assert.That(TextInputOptions.GetAutoCapitalization(inlineEditor)).IsTrue();
                 await AssertInlineTitleEditorHasNoFrame(inlineEditor);
 
                 inlineEditor.Text = "Renamed from title text";
