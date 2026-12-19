@@ -660,14 +660,22 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
         await Dispatcher.Yield(DispatcherPriority.Background);
     }
 
-    public async Task<TaskItemViewModel> Add(TaskItemViewModel? currentTask = null, bool isBlocked = false)
+    public Task<TaskItemViewModel> Add(TaskItemViewModel? currentTask = null, bool isBlocked = false) =>
+        AddCoreAsync(new TaskItem(), currentTask, isBlocked, asChild: false);
+
+    public Task<TaskItemViewModel> AddChild(TaskItemViewModel currentTask) =>
+        AddCoreAsync(new TaskItem(), currentTask, isBlocked: false, asChild: true);
+
+    internal Task<TaskItemViewModel> AddNamedAsync(string title, TaskItemViewModel? parent) =>
+        AddCoreAsync(new TaskItem { Title = title }, parent, isBlocked: false, asChild: parent != null);
+
+    private async Task<TaskItemViewModel> AddCoreAsync(
+        TaskItem createdTask, TaskItemViewModel? currentTask, bool isBlocked, bool asChild)
     {
         EnsureTasksBelongToActiveSpace(currentTask);
-        var createdTask = new TaskItem();
-        var taskItemList = (await TaskTreeManager.AddTask(
-            createdTask,
-            currentTask?.Model,
-            isBlocked)).ToList();
+        var taskItemList = asChild
+            ? await TaskTreeManager.AddChildTask(createdTask, currentTask!.Model)
+            : await TaskTreeManager.AddTask(createdTask, currentTask?.Model, isBlocked);
 
         var newTask = taskItemList.First(t => t.Id == createdTask.Id);
         var vm = CreateTaskViewModel(newTask);
@@ -675,26 +683,7 @@ public class UnifiedTaskStorage : ITaskStorage, IDisposable
 
         foreach (var task in taskItemList.Where(t => t.Id != createdTask.Id)) UpdateCache(task);
         RefreshRelations();
-        
-        return vm;
-    }
 
-    public async Task<TaskItemViewModel> AddChild(TaskItemViewModel currentTask)
-    {
-        EnsureTasksBelongToActiveSpace(currentTask);
-        var createdTask = new TaskItem();
-        var taskItemList = (await TaskTreeManager.AddChildTask(
-                createdTask,
-                currentTask.Model))
-            .ToList();
-
-        var newTask = taskItemList.First(t => t.Id == createdTask.Id);
-        var vm = CreateTaskViewModel(newTask);
-        Tasks.AddOrUpdate(vm);
-
-        foreach (var task in taskItemList.Where(t => t.Id != createdTask.Id)) UpdateCache(task);
-        RefreshRelations();
-        
         return vm;
     }
 

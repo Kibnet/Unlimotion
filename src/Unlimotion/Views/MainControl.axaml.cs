@@ -338,6 +338,7 @@ namespace Unlimotion.Views
 
         private void MainControl_OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
         {
+            if (quickCreate != null) CloseQuickCreate(quickCreate);
             CancelTreeTouch();
             StopObservingGitStatusVisibility();
             UpdateGitStatusVisibility(false);
@@ -1274,10 +1275,70 @@ namespace Unlimotion.Views
             }
         }
 
+        private QuickCreateControl? quickCreate;
+        private KeyBinding[]? suspendedBindings;
+
+        private void QuickCreate_OnClick(object? sender, RoutedEventArgs e)
+        {
+            if (quickCreate != null || DataContext is not MainWindowViewModel vm ||
+                vm.IsCheckingCachedTasks || vm.Settings.IsSourceMutationBlocked ||
+                vm.taskRepository is not UnifiedTaskStorage storage) return;
+
+            quickCreate = new QuickCreateControl(this, vm, storage);
+            Grid.SetRowSpan(quickCreate, 2);
+            quickCreate.ZIndex = 110;
+            // Avalonia runs key bindings before raising the routed KeyDown event.
+            suspendedBindings = KeyBindings.ToArray();
+            KeyBindings.Clear();
+            MainLayout.Children.Add(quickCreate);
+        }
+
+        internal void GuardQuickCreateDoubleTap(Rect bounds, TimeSpan duration)
+        {
+            // A second tap can otherwise land in the card behind the closed form.
+            var guard = new Border
+            {
+                Background = Avalonia.Media.Brushes.Transparent,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(bounds.X, bounds.Y, 0, 0),
+                Width = bounds.Width,
+                Height = bounds.Height,
+                ZIndex = 109
+            };
+            Grid.SetRowSpan(guard, 2);
+            MainLayout.Children.Add(guard);
+            DispatcherTimer.RunOnce(() => MainLayout.Children.Remove(guard), duration);
+        }
+
+        internal bool TryCloseQuickCreate()
+        {
+            if (quickCreate == null) return false;
+            quickCreate.Cancel();
+            return true;
+        }
+
+        internal void CloseQuickCreate(QuickCreateControl control)
+        {
+            if (quickCreate != control) return;
+            quickCreate = null;
+            MainLayout.Children.Remove(control);
+            if (suspendedBindings != null) KeyBindings.AddRange(suspendedBindings);
+            suspendedBindings = null;
+        }
+
         private void MainControl_OnKeyDown(object? sender, KeyEventArgs e)
         {
             if (e.Handled)
             {
+                return;
+            }
+
+            if (quickCreate != null)
+            {
+                quickCreate.HandleKey(e);
+                if (suspendedBindings?.Any(binding => binding.Gesture?.Matches(e) == true) == true)
+                    e.Handled = true;
                 return;
             }
 
@@ -1350,6 +1411,7 @@ namespace Unlimotion.Views
 
         internal bool TryHandleHotkeyHelpKey(KeyEventArgs e)
         {
+            if (quickCreate != null) return false;
             if (DataContext is MainWindowViewModel vm &&
                 (vm.IsSettingsDialogOpen || vm.IsSettingsPickerOpen || vm.Settings.IsTaskSpaceRecoveryRequired)) return false;
             if (e.Handled)
@@ -1532,6 +1594,7 @@ namespace Unlimotion.Views
 
         private void MainWindow_DataContextChanged(object? sender, EventArgs e)
         {
+            if (quickCreate != null) CloseQuickCreate(quickCreate);
             UpdateGitStatusVisibility(this.IsAttachedToVisualTree());
             CloseTaskHistoryDetails();
             _titleFocusSubscription?.Dispose();
