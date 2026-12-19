@@ -881,7 +881,7 @@
         <KeyBinding Gesture="Ctrl+D" Command="{Binding CompleteCurrentTaskCommand}"/>
     </UserControl.KeyBindings>
 
-    <Grid x:Name="MainLayout" RowDefinitions="Auto,*" Classes.WrapTitles="{Binding Settings.WrapTaskTitles}">
+    <Grid x:Name="MainLayout" RowDefinitions="Auto,*,Auto" Classes.WrapTitles="{Binding Settings.WrapTaskTitles}">
         <!--Адрес-->
         <Grid Grid.Row="0" Grid.ColumnSpan="2" Margin="10,5" ColumnDefinitions="*,Auto" ColumnSpacing="8">
             <unlimotion:EmojiTextBlock x:Name="BreadcrumbsTextBlock"
@@ -2784,52 +2784,36 @@
                 </Grid>
             </SplitView.Pane>
         </SplitView>
-                <Border Grid.Row="1" ZIndex="88" Padding="12,4" IsHitTestVisible="False"
-                        VerticalAlignment="Bottom" HorizontalAlignment="Center"
-                        Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
-                        IsVisible="{Binding IsCheckingCachedTasks}"
-                        AutomationProperties.AutomationId="ProvisionalTaskStatus">
-                    <TextBlock Text="{DynamicResource CheckingCachedTasks}"/>
-                </Border>
-                <Grid Grid.Row="1" Panel.ZIndex="89" x:Name="TasksLoadingOverlay"
-                      IsVisible="{Binding IsInitialTaskLoadingOverlayVisible}"
-                      AutomationProperties.AutomationId="TasksLoadingOverlay">
-                    <Border Background="#66000000"/>
-                    <Border MaxWidth="260"
-                            Padding="20"
-                            CornerRadius="14"
-                            Background="#F2FFFFFF"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center">
-                        <StackPanel Spacing="12">
-                            <unlimotion:SeamlessLoadingIndicator Width="160"
-                                                                  Height="72"
-                                                                  IsVisible="{Binding IsTasksLoading}"
-                                                                  HorizontalAlignment="Center"
-                                                                  AutomationProperties.AutomationId="TasksLoadingSpinner"/>
-                            <TextBlock Text="{DynamicResource LoadingTasks}"
-                                       Foreground="Black"
-                                       FontWeight="SemiBold"
-                                       HorizontalAlignment="Center"
-                                       TextAlignment="Center"/>
-                        </StackPanel>
-                    </Border>
-                </Grid>
-        <Grid Grid.Row="1"
-              Panel.ZIndex="90"
+        <views:TaskLoadingStatus Grid.Row="2" Message="{DynamicResource CheckingCachedTasks}"
+                                 AnimationId="CachedTaskProgress"
+                                 AutomationProperties.AutomationId="ProvisionalTaskStatus">
+            <views:TaskLoadingStatus.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="IsCheckingCachedTasks"/>
+                    <Binding Path="!Settings.IsTaskSpaceSwitching"/>
+                </MultiBinding>
+            </views:TaskLoadingStatus.IsVisible>
+        </views:TaskLoadingStatus>
+        <Grid Grid.Row="1" Panel.ZIndex="89" x:Name="TasksLoadingOverlay"
+              Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+              AutomationProperties.AutomationId="TasksLoadingOverlay">
+            <Grid.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="IsInitialTaskLoadingOverlayVisible"/>
+                    <Binding Path="!Settings.IsTaskSpaceSwitching"/>
+                </MultiBinding>
+            </Grid.IsVisible>
+            <views:TaskLoadingStatus Message="{DynamicResource LoadingTasks}"
+                                     IsVisible="{Binding #TasksLoadingOverlay.IsVisible}"
+                                     AnimationId="TasksLoadingSpinner"/>
+        </Grid>
+        <Grid Grid.Row="1" Panel.ZIndex="90"
               IsVisible="{Binding Settings.IsTaskSpaceSwitching}"
               Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
               AutomationProperties.AutomationId="TaskSpaceSwitchOverlay">
-            <StackPanel HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        Spacing="12">
-                <unlimotion:SeamlessLoadingIndicator Width="180"
-                                                      Height="80"
-                                                      IsVisible="{Binding Settings.IsTaskSpaceSwitching}"
-                                                      AutomationProperties.AutomationId="TaskSpaceSwitchProgress"/>
-                <TextBlock Text="{Binding Settings.SourceBusyStatusText}"
-                           HorizontalAlignment="Center"/>
-            </StackPanel>
+            <views:TaskLoadingStatus Message="{Binding Settings.SourceBusyStatusText}"
+                                     IsVisible="{Binding Settings.IsTaskSpaceSwitching}"
+                                     AnimationId="TaskSpaceSwitchProgress"/>
         </Grid>
         <Grid Grid.Row="1"
               Panel.ZIndex="91"
