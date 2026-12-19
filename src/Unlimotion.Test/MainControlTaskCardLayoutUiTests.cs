@@ -226,6 +226,108 @@ public class MainControlTaskCardLayoutUiTests
     }
 
     [Test]
+    public async Task CopyTaskLink_RequiresExactRoundTrip()
+    {
+        foreach (var id in new[] { "", "%41", "foo/bar", "..", "a?b", "id#frag", new string('a', 161) })
+            await Assert.That(MainControl.GetTaskLinkText(id)).IsNull();
+        await Assert.That(MainControl.GetTaskLinkText("feed-X_123")).IsEqualTo("unlimotion://task/feed-X_123");
+    }
+
+    [Test]
+    [Arguments(360, true)]
+    [Arguments(1400, false)]
+    public async Task CopyTaskLink_OpensOriginalCardAndRejectsStaleContext(int width, bool russian)
+    {
+        if (await RenderedTestProcess.RunIfNeededAsync()) return;
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(EmojiTitleTestAppBuilder));
+        await session.DispatchAsync(async () =>
+        {
+            ResetTaskCardLayoutSharedState();
+            await using var fixture = new MainWindowViewModelFixture();
+            var (view, window) = await CreateArrangedMainControlAsync(fixture, width, 800);
+            try
+            {
+                var vm = fixture.MainWindowViewModelTest;
+                var notices = (NotificationManagerWrapperMock)vm.ManagerWrapper!;
+                if (russian)
+                {
+                    LocalizationService.Current.SetLanguage(LocalizationService.RussianLanguage);
+                    ResetApplicationLocalizedResources();
+                }
+                RunLayoutJobs();
+                var button = FindControlByAutomationId<Button>(view, "CurrentTaskCopyLinkButton");
+                var scroll = FindControlByAutomationId<ScrollViewer>(view, "CurrentTaskDetailsScrollViewer");
+                AssertHorizontallyContained(scroll, button);
+                await Assert.That(IsVisibleAndArranged(button) && button.IsEffectivelyEnabled).IsTrue();
+                await Assert.That(button.Content?.ToString()).IsEqualTo(russian ? "Копировать ссылку" : "Copy task link");
+                var clipboard = window.Clipboard!;
+                await clipboard.SetTextAsync("keep");
+                var original = vm.CurrentTaskItem!;
+                var count = vm.taskRepository!.Tasks.Count;
+                var successes = notices.SuccessMessages.Count;
+                if (Environment.GetEnvironmentVariable("UNLIMOTION_TEST_CAPTURE_FRAMES") == "1" &&
+                    Environment.GetEnvironmentVariable("UNLIMOTION_TEST_TRACE_DIRECTORY") is { } output)
+                {
+                    Directory.CreateDirectory(output);
+                    using var frame = window.CaptureRenderedFrame();
+                    frame!.Save(Path.Combine(output, $"task-link-{width}.png"));
+                }
+                if (russian)
+                {
+                    var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+                    window.MouseDown(point, MouseButton.Left);
+                    window.MouseUp(point, MouseButton.Left);
+                }
+                else
+                {
+                    button.Focus();
+                    window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                }
+                RunLayoutJobs();
+                var text = await clipboard.TryGetTextAsync();
+                await Assert.That(text).IsEqualTo("unlimotion://task/" + MainWindowViewModelFixture.RootTask2Id);
+                await Assert.That(notices.SuccessMessages.Count).IsEqualTo(successes + 1);
+                await Assert.That(TaskDeepLink.TryParse(text, out var link)).IsTrue();
+                var other = TestHelpers.SetCurrentTask(vm, MainWindowViewModelFixture.RootTask1Id);
+                vm.DetailsAreOpen = false;
+                RunLayoutJobs();
+                App.ActivateTaskDeepLink(vm, link!, null);
+                RunLayoutJobs();
+                await Assert.That(vm.CurrentTaskItem).IsSameReferenceAs(original);
+                await Assert.That(vm.DetailsAreOpen).IsTrue();
+                await clipboard.SetTextAsync("keep");
+                vm.Settings.IsTaskSpaceSwitching = true;
+                RunLayoutJobs();
+                await Assert.That(button.IsEffectivelyEnabled).IsFalse();
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                vm.Settings.IsTaskSpaceSwitching = false;
+                RunLayoutJobs();
+                var errors = notices.ErrorMessages.Count;
+                button.DataContext = other;
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Assert.That(notices.ErrorMessages.Count).IsEqualTo(errors + 1);
+
+                // Detached cards no longer have a TopLevel clipboard.
+                button.ClearValue(Control.DataContextProperty);
+                window.Content = null;
+                RunLayoutJobs();
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Assert.That(notices.LastErrorMessage)
+                    .IsEqualTo(LocalizationService.Current.Get("ClipboardUnavailable"));
+                await Assert.That(await clipboard.TryGetTextAsync()).IsEqualTo("keep");
+                await Assert.That(notices.SuccessMessages.Count).IsEqualTo(successes + 1);
+                await Assert.That(vm.taskRepository.Tasks.Count).IsEqualTo(count);
+            }
+            finally
+            {
+                CloseWindow(window);
+                ResetTaskCardLayoutSharedState();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Test]
     public async Task CurrentTaskCard_CapitalizationIsOnlyAHintForTitles()
     {
         await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));

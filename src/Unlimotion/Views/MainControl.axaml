@@ -2139,6 +2139,20 @@
                                                     </DropDownButton.Flyout>
                                                 </DropDownButton>
                                             </WrapPanel>
+                                            <Button x:Name="TaskHeaderCopyLink" Classes="TaskAccentOutlineButton" MinHeight="36" VerticalAlignment="Center"
+                                                    Margin="0,0,8,4" Padding="10,4"
+                                                    Content="{DynamicResource CopyTaskLink}"
+                                                    ToolTip.Tip="{DynamicResource CopyTaskLinkTip}"
+                                                    AutomationProperties.Name="{DynamicResource CopyTaskLink}"
+                                                    AutomationProperties.AutomationId="CurrentTaskCopyLinkButton"
+                                                    Click="CopyTaskLink_OnClick">
+                                                <Button.IsEnabled>
+                                                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                                        <Binding Path="MainWindow.Settings.CanEditSourceSettings" FallbackValue="False"/>
+                                                        <Binding Path="!IsMissingFromStorage" FallbackValue="False"/>
+                                                    </MultiBinding>
+                                                </Button.IsEnabled>
+                                            </Button>
                                             <unlimotion:EmojiTextBlock x:Name="TaskHeaderAncestorTrail" Classes="TaskHeaderParentEmojiTrail"
                                                                         EmojiText="{Binding ParentEmojiTrail, Mode=OneWay}"
                                                                         IsVisible="{Binding HasParentEmojiTrail}"
