@@ -689,4 +689,9 @@ ID: {1}</value></data>
   <data name="UndoEmojiFilterCopy" xml:space="preserve"><value>Undo</value></data>
   <data name="SettingsSourceBusyHint" xml:space="preserve"><value>Source settings will become available when the current operation finishes.</value></data>
   <data name="SettingsSourceOperationInProgress" xml:space="preserve"><value>A source operation is in progress.</value></data>
+  <data name="QuickCreate" xml:space="preserve"><value>Quick create</value></data>
+  <data name="QuickCreateParent" xml:space="preserve"><value>Recent parents</value></data>
+  <data name="QuickCreateRoot" xml:space="preserve"><value>No parent</value></data>
+  <data name="QuickCreateStale" xml:space="preserve"><value>Tasks changed. Close this form and choose the parent again.</value></data>
+  <data name="QuickCreateFailed" xml:space="preserve"><value>Could not confirm creation. Check your tasks before trying again.</value></data>
 </root>

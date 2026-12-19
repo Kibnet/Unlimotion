@@ -272,15 +272,18 @@ public partial class App : Application
             return false;
         }
 
-        if (Dispatcher.UIThread.CheckAccess())
+        bool HandleBack()
         {
+            if (Current?.ApplicationLifetime is ISingleViewApplicationLifetime single &&
+                single.MainView?.FindControl<MainControl>("MainControl")?.TryCloseQuickCreate() == true)
+                return true;
+
             return (Current as App)?.startupList?.TryBack() ?? viewModel.TryHandleTaskCardBackGesture();
         }
 
-        return Dispatcher.UIThread
-            .InvokeAsync(() => (Current as App)?.startupList?.TryBack() ?? viewModel.TryHandleTaskCardBackGesture())
-            .GetAwaiter()
-            .GetResult();
+        return Dispatcher.UIThread.CheckAccess()
+            ? HandleBack()
+            : Dispatcher.UIThread.InvokeAsync(HandleBack).GetAwaiter().GetResult();
     }
 
     private void SetupSettingsCommands(SettingsViewModel settings)
