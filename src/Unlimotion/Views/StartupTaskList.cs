@@ -18,6 +18,7 @@ internal sealed class StartupTaskList : TreeView
 {
     protected override Type StyleKeyOverride => typeof(TreeView);
     private readonly MainWindowViewModel vm;
+    private readonly bool wrapTitles;
     internal SavedTaskView View { get; }
     internal SavedTaskRow? Selection { get; private set; }
     internal bool Details => vm.DetailsAreOpen && Selection != null;
@@ -31,6 +32,9 @@ internal sealed class StartupTaskList : TreeView
     internal StartupTaskList(SavedTaskView view, MainWindowViewModel vm)
     {
         View = view;
+        wrapTitles = vm.Settings.WrapTaskTitles;
+        if (wrapTitles)
+            ScrollViewer.SetHorizontalScrollBarVisibility(this, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
         this.vm = vm;
         Selection = view.Selection is { } saved
             ? view.Rows.FirstOrDefault(row => row.Id == saved.Id && row.Ancestors.SequenceEqual(saved.Ancestors)) ?? saved
@@ -67,7 +71,9 @@ internal sealed class StartupTaskList : TreeView
             Margin = new Thickness(Math.Min(row.Ancestors.Length, 8) * 16, 0, 0, 0) };
         line.Children.Add(new TaskStatusIcon { Status = row.Status, Width = 20, Height = 20,
             Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
-        var title = new EmojiTextBlock { EmojiText = row.Title, TextTrimming = TextTrimming.CharacterEllipsis,
+        var title = new EmojiTextBlock { EmojiText = row.Title,
+            TextWrapping = wrapTitles ? TextWrapping.Wrap : TextWrapping.NoWrap,
+            TextTrimming = wrapTitles ? TextTrimming.None : TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(title, 1);
         line.Children.Add(title);

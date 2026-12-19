@@ -270,6 +270,12 @@ public class SettingsControlResponsiveUiTests
                 await ClickControlAsync(window, checkBox);
 
                 await Assert.That(settings.PersistTaskTreeExpansionState).IsTrue();
+                var wrap = FindControlByAutomationId<CheckBox>(view, "WrapTaskTitlesCheckBox");
+                await Assert.That(wrap.IsChecked).IsFalse();
+                await ClickControlAsync(window, wrap);
+                await Assert.That(settings.WrapTaskTitles).IsTrue();
+                await ClickControlAsync(window, wrap);
+                await Assert.That(settings.WrapTaskTitles).IsFalse();
                 await Assert.That(checkBox.IsChecked).IsTrue();
             }
             finally

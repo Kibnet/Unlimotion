@@ -129,6 +129,19 @@ public class SettingsViewModelTests : IDisposable
     }
 
     [Test]
+    public async System.Threading.Tasks.Task WrapTaskTitles_PersistsBothChoices()
+    {
+        var config = CreateConfiguration();
+        var settings = new SettingsViewModel(config);
+        await Assert.That(settings.WrapTaskTitles).IsFalse();
+        settings.WrapTaskTitles = true;
+        var reloaded = new SettingsViewModel(config);
+        await Assert.That(reloaded.WrapTaskTitles).IsTrue();
+        reloaded.WrapTaskTitles = false;
+        await Assert.That(new SettingsViewModel(config).WrapTaskTitles).IsFalse();
+    }
+
+    [Test]
     public async System.Threading.Tasks.Task TaskTreeExpansionStateSettings_PersistChoice()
     {
         IConfigurationRoot configuration = CreateConfiguration();

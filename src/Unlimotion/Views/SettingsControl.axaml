@@ -221,6 +221,13 @@
                     </StackPanel>
 
                     <StackPanel Classes="FieldGroup">
+                        <CheckBox IsChecked="{Binding WrapTaskTitles}"
+                                  AutomationProperties.AutomationId="WrapTaskTitlesCheckBox">
+                            <TextBlock Text="{DynamicResource WrapTaskTitles}" TextWrapping="Wrap" />
+                        </CheckBox>
+                    </StackPanel>
+
+                    <StackPanel Classes="FieldGroup">
                         <CheckBox IsChecked="{Binding PersistTaskTreeExpansionState}"
                                   Content="{DynamicResource PersistTaskTreeExpansionState}"
                                   AutomationProperties.AutomationId="PersistTaskTreeExpansionStateCheckBox" />

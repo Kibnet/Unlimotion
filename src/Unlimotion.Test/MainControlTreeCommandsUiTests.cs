@@ -35,6 +35,100 @@ public class MainControlTreeCommandsUiTests
     private const int SearchExpansionWaitMilliseconds = 15000;
 
     [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(4)]
+    public async Task WrapTaskTitles_ReservesRemoveButtonAndPreservesSelection(int tab)
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            await using var fixture = new MainWindowViewModelFixture();
+            var vm = fixture.MainWindowViewModelTest;
+            await vm.Connect();
+            vm.AllTasksMode = true;
+            vm.DetailsAreOpen = false;
+            var task = tab switch
+            {
+                0 => TestHelpers.GetTask(vm, MainWindowViewModelFixture.SubTask22Id)!,
+                4 => TestHelpers.GetTask(vm, MainWindowViewModelFixture.RootTask1Id)!,
+                _ => await vm.taskRepository!.Add()
+            };
+            var id = task.Id;
+            task.Title = "Long title " + new string('W', 94);
+            if (tab != 4) await vm.taskRepository!.Update(task);
+            if (tab == 4)
+            {
+                task.IsInitializedProvider = () => false;
+                task.Status = Unlimotion.Domain.TaskStatus.InProgress;
+                task.StartedDateTime = DateTimeOffset.Now.AddMinutes(-42);
+                task.GetAllEmoji = string.Concat(Enumerable.Repeat("🧭", 28));
+                vm.InProgressMode = true;
+            }
+            var view = new MainControl { DataContext = vm };
+            var window = new Window { Width = 360, Height = 800, Content = view };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                SelectTab(view, tab);
+                if (tab == 4)
+                {
+                    vm.InProgressMode = true;
+                    await Assert.That(await WaitForAsync(() => vm.InProgressItems.Any(t => t.Id == id), 5000)).IsTrue();
+                    task.GetAllEmoji = string.Concat(Enumerable.Repeat("🧭", 28));
+                }
+                if (tab == 1)
+                {
+                    SetDateFilterAllTime(vm.LastCreatedDateFilter);
+                    vm.LastCreatedMode = true;
+                    await Assert.That(await WaitForAsync(() => vm.LastCreatedItems.Any(t => t.Id == id), 5000)).IsTrue();
+                }
+                await TestHelpers.WaitThrottleTime();
+                if (tab == 0)
+                    vm.CurrentAllTasksItems.First(t => t.Id == MainWindowViewModelFixture.RootTask2Id).IsExpanded = true;
+                Dispatcher.UIThread.RunJobs();
+                var treeName = tab switch { 0 => "AllTasksTree", 1 => "LastCreatedTree", _ => "InProgressTree" };
+                var title = WaitForInlineTitleTextBlock(view, id, treeName, 5000);
+                var tree = title.FindAncestorOfType<TreeView>()!;
+                var scroll = title.FindAncestorOfType<ScrollViewer>()!;
+                var row = title.FindAncestorOfType<TreeViewItem>()!;
+                var remove = row.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("TaskRowRemoveButton"));
+                var original = scroll.Extent.Width;
+                var height = title.Bounds.Height;
+                await Assert.That(original).IsGreaterThan(scroll.Viewport.Width);
+                vm.Settings.WrapTaskTitles = true;
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(title.TextWrapping).IsEqualTo(TextWrapping.Wrap);
+                await Assert.That(scroll.Extent.Width).IsLessThanOrEqualTo(scroll.Viewport.Width + 1);
+                await Assert.That(title.Bounds.Height).IsGreaterThan(height * 2);
+                await Assert.That(title.Bounds.Width).IsGreaterThan(100d);
+                if (tab == 4)
+                {
+                    var labels = row.GetVisualDescendants().OfType<Label>()
+                        .Where(l => l.Classes.Contains("TaskTreeMetaLabel")).ToList();
+                    await Assert.That(labels.Count).IsEqualTo(2);
+                    foreach (var label in labels)
+                        await Assert.That(label.Bounds.Width).IsGreaterThanOrEqualTo(label.DesiredSize.Width - label.Margin.Left - label.Margin.Right - 1);
+                }
+                var end = title.TranslatePoint(new Point(title.Bounds.Width, 0), tree)!.Value.X;
+                var rightButton = remove.TranslatePoint(default, tree)!.Value.X;
+                await Assert.That(end).IsLessThanOrEqualTo(rightButton + 1);
+                await Assert.That(rightButton + remove.Bounds.Width).IsLessThanOrEqualTo(tree.Bounds.Width + 1);
+                await ClickControlAsync(window, title);
+                await Assert.That(vm.CurrentTaskItem?.Id).IsEqualTo(id);
+                vm.Settings.WrapTaskTitles = false;
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(title.TextWrapping).IsEqualTo(TextWrapping.NoWrap);
+                if (tab == 0) await Assert.That(title.TextTrimming).IsEqualTo(TextTrimming.CharacterEllipsis);
+                await Assert.That(scroll.Extent.Width).IsGreaterThan(scroll.Viewport.Width);
+                await Assert.That(vm.CurrentTaskItem?.Id).IsEqualTo(id);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Test]
     public async Task TreeTouch_HoldHighlightsTargetAndAddsChildOnlyOnRelease()
     {
         await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
