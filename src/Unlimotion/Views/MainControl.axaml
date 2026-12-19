@@ -837,7 +837,12 @@
         </DataTemplate>
         <DataTemplate DataType="viewModel:TaskRelationCandidateViewModel">
             <StackPanel Margin="4,2">
-                <TextBlock Text="{Binding Title}" />
+                <WrapPanel>
+                    <TextBlock Text="{Binding Title}" Margin="0,0,8,0" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Task.StatusTitle, Mode=OneWay}" FontWeight="SemiBold"
+                               FontSize="{DynamicResource AppSmallFontSize}" VerticalAlignment="Center"
+                               TextWrapping="Wrap" AutomationProperties.AutomationId="RelationCandidateStatus"/>
+                </WrapPanel>
                 <TextBlock Text="{Binding Context}" Opacity="0.7" FontSize="11" TextWrapping="Wrap"/>
             </StackPanel>
         </DataTemplate>
