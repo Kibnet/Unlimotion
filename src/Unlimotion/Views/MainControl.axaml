@@ -2153,6 +2153,7 @@
                                                      Classes="TaskDescriptionEditor"
                                                      TextWrapping="Wrap"
                                                      AcceptsReturn="True"
+                                                     TextInputOptions.Multiline="True"
                                                      AcceptsTab="True"
                                                      HorizontalAlignment="Stretch"/>
                                         </StackPanel>
