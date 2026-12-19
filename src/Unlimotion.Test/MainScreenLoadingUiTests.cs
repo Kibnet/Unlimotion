@@ -916,6 +916,67 @@ public class MainScreenLoadingUiTests
     }
 
     [Test]
+    public async Task MainScreen_ShowsOneFullWidthLoadingStatus_ThroughCacheAndSpaceSwitch()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            var fixture = new MainWindowViewModelFixture();
+            var vm = fixture.MainWindowViewModelTest;
+            var view = new MainScreen { DataContext = vm };
+            var window = CreateWindow(view);
+            try
+            {
+                window.Width = 390;
+                window.RequestedThemeVariant = ThemeVariant.Dark;
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var statuses = view.GetVisualDescendants().OfType<TaskLoadingStatus>().ToArray();
+                var cached = FindControlByAutomationId<TaskLoadingStatus>(view, "ProvisionalTaskStatus");
+                var layout = (Grid)cached.Parent!;
+                var initialHeight = layout.RowDefinitions[1].ActualHeight;
+
+                async Task<double> CheckStatus(string expected)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    var status = statuses.Single(x => x.IsEffectivelyVisible);
+                    var animation = status.Children.OfType<SeamlessLoadingIndicator>().Single();
+                    await Assert.That(AutomationProperties.GetAutomationId(animation)).IsEqualTo(expected);
+                    await Assert.That(animation.IsEffectivelyVisible).IsTrue();
+                    await Assert.That(status.Background).IsNull();
+                    await Assert.That(status.IsHitTestVisible).IsFalse();
+                    await Assert.That(animation.Bounds.Width).IsEqualTo(layout.Bounds.Width);
+                    await Assert.That(animation.Bounds.Width > 0).IsTrue();
+                    return animation.Bounds.Height;
+                }
+
+                SetTasksLoading(vm, true);
+                var height = await CheckStatus("TasksLoadingSpinner");
+                vm.IsShowingSavedView = true;
+                await Assert.That(await CheckStatus("CachedTaskProgress")).IsEqualTo(height);
+                await Assert.That(layout.RowDefinitions[1].ActualHeight < initialHeight).IsTrue();
+                await Assert.That(string.IsNullOrWhiteSpace(cached.Message)).IsFalse();
+                vm.Settings.IsTaskSpaceSwitching = true;
+                await Assert.That(await CheckStatus("TaskSpaceSwitchProgress")).IsEqualTo(height);
+                vm.IsShowingSavedView = false;
+                await Assert.That(await CheckStatus("TaskSpaceSwitchProgress")).IsEqualTo(height);
+                vm.Settings.IsTaskSpaceSwitching = false;
+                SetTasksLoading(vm, false);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                await Assert.That(statuses.Any(x => x.IsEffectivelyVisible)).IsFalse();
+                await Assert.That(layout.RowDefinitions[1].ActualHeight).IsEqualTo(initialHeight);
+            }
+            finally
+            {
+                window.Close();
+                await fixture.CleanTasksAsync();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Test]
     public async Task MainScreen_TogglesTasksLoadingOverlay_WithLoadingState()
     {
         await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));

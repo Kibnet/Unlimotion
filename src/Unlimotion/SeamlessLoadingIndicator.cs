@@ -13,7 +13,8 @@ public sealed class SeamlessLoadingIndicator : Control
 
     private const double DesignWidth = 480;
     private const double DesignHeight = 250;
-    private const int RibbonSegments = 64;
+    // At 68 DIPs high even the longest streak fits in about 60 DIPs.
+    private const int RibbonSegments = 24;
     private static readonly double[] FilamentOffsets = [-17, 8, -5, 17, -11, 2, 12, -15, 5, -1, 15, -8];
     private static readonly (double Start, double Duration)[][] Launches = CreateLaunches();
 
@@ -80,6 +81,7 @@ public sealed class SeamlessLoadingIndicator : Control
         }
 
         var originX = (Bounds.Width - DesignWidth * scale) / 2;
+        DrawSideTrails(context, originX + 30 * scale);
         var originY = (Bounds.Height - DesignHeight * scale) / 2;
         var transform = Matrix.CreateScale(scale, scale) *
                         Matrix.CreateTranslation(originX, originY);
@@ -103,6 +105,26 @@ public sealed class SeamlessLoadingIndicator : Control
         }
 
         RequestNextFrame();
+    }
+
+    private readonly IPen _trailPen = new Pen(new SolidColorBrush(Color.Parse("#55859DA5")), 1.5);
+    private readonly IPen _pulsePen = new Pen(new SolidColorBrush(Color.Parse("#0097BD")), 2.5,
+        lineCap: PenLineCap.Round);
+
+    private void DrawSideTrails(DrawingContext context, double end)
+    {
+        const double inset = 12;
+        if (end <= inset) return;
+        var y = Bounds.Height / 2;
+        var phase = CurrentPhase * 12 % 1;
+        var length = end - inset;
+        for (var direction = -1; direction <= 1; direction += 2)
+        {
+            double X(double t) => direction > 0 ? inset + length * t : Bounds.Width - inset - length * t;
+            context.DrawLine(_trailPen, new Point(X(0), y), new Point(X(1), y));
+            using (context.PushOpacity(Math.Sin(Math.PI * phase)))
+                context.DrawLine(_pulsePen, new Point(X(phase * 0.8), y), new Point(X(phase * 0.8 + 0.2), y));
+        }
     }
 
     internal static double NormalizePhase(TimeSpan elapsed, TimeSpan period)
@@ -230,12 +252,23 @@ public sealed class SeamlessLoadingIndicator : Control
 
     private void DrawTrail(DrawingContext context, double phase)
     {
+        // A sample has the same centre and normal across all nine glow layers.
+        Span<Point> centres = stackalloc Point[RibbonSegments + 1];
+        Span<Vector> widths = stackalloc Vector[RibbonSegments + 1];
         for (var filament = 0; filament < FilamentOffsets.Length; filament++)
         {
             var (peak, strength) = GetFlareState(phase, filament);
             if (strength <= 0) continue;
             var (length, width) = GetStreakSize(filament);
             var start = peak - length * 0.72;
+            for (var sample = 0; sample <= RibbonSegments; sample++)
+            {
+                var t = Math.Clamp(start + sample / (double)RibbonSegments * length, 0, 1);
+                var envelope = GetStreakEnvelope((t - start) / length);
+                var (centre, normal) = GetFilamentFrame(t, filament);
+                centres[sample] = centre;
+                widths[sample] = normal * (width * envelope / 2);
+            }
             using var opacity = context.PushOpacity(strength);
             // Nested continuous tapered ribbons avoid the beads produced by
             // overlapping round-capped segments. All layers vanish together.
@@ -248,11 +281,8 @@ public sealed class SeamlessLoadingIndicator : Control
                     for (var side = 0; side < 2; side++)
                     for (var sample = 0; sample <= RibbonSegments; sample++)
                     {
-                        var u = (side == 0 ? sample : RibbonSegments - sample) / (double)RibbonSegments;
-                        var t = Math.Clamp(start + u * length, 0, 1);
-                        var envelope = GetStreakEnvelope((t - start) / length);
-                        var halfWidth = width * spread * envelope / 2;
-                        var point = GetFilamentPoint(t, filament, (side == 0 ? 1 : -1) * halfWidth);
+                        var i = side == 0 ? sample : RibbonSegments - sample;
+                        var point = centres[i] + widths[i] * (side == 0 ? spread : -spread);
                         if (side == 0 && sample == 0) path.BeginFigure(point, true);
                         else path.LineTo(point);
                     }
@@ -270,11 +300,17 @@ public sealed class SeamlessLoadingIndicator : Control
 
     internal static Point GetFilamentPoint(double position, int index, double normalOffset = 0)
     {
+        var (centre, normal) = GetFilamentFrame(position, index);
+        return centre + normal * normalOffset;
+    }
+
+    private static (Point Centre, Vector Normal) GetFilamentFrame(double position, int index)
+    {
         var p = GetRibbonPoint(position);
         var tangent = GetRibbonPoint(Math.Min(1, position + 0.001)) - GetRibbonPoint(Math.Max(0, position - 0.001));
         var length = Math.Sqrt(tangent.X * tangent.X + tangent.Y * tangent.Y);
-        var offset = FilamentOffsets[index] + normalOffset;
-        return new Point(p.X - tangent.Y / length * offset, p.Y + tangent.X / length * offset);
+        var normal = new Vector(-tangent.Y / length, tangent.X / length);
+        return (p + normal * FilamentOffsets[index], normal);
     }
 
     private void EnsureDrawingResources()
