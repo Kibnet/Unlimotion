@@ -1982,7 +1982,9 @@ public static class RoadmapGraphBuilder
             .DefaultIfEmpty(title)
             .Max(line => line.Length);
         var textWidth = Math.Min(300, longestLineLength * EstimatedTextCharacterWidth);
-        var emojiWidth = string.IsNullOrWhiteSpace(taskItem.GetAllEmoji) ? 0 : EmojiWidth;
+        var emojiWidth = taskItem.ParentEmojis.Count > 0
+            ? Math.Min(ParentEmojiButtons.GraphViewport, ParentEmojiButtons.ButtonSize * taskItem.ParentEmojis.Count)
+            : string.IsNullOrWhiteSpace(taskItem.GetAllEmoji) ? 0 : EmojiWidth;
         var repeaterWidth = taskItem.IsHaveRepeater ? RepeaterMarkerWidth : 0;
 
         return Math.Clamp(

@@ -359,10 +359,11 @@
                                 <unlimotion:TaskStatusPicker Task="{Binding TaskItem}"
                                                              VerticalAlignment="Center"
                                                              AutomationProperties.AutomationId="TaskStatusButton" />
-                                <Label Grid.Column="1"
-                                       DataContext="{Binding TaskItem}"
-                                       Content="{Binding GetAllEmoji}"
-                                       VerticalAlignment="Center" />
+                                <ScrollViewer Grid.Column="1" DataContext="{Binding TaskItem}"
+                                              MaxWidth="{x:Static views:ParentEmojiButtons.GraphViewport}"
+                                              HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                    <views:ParentEmojiButtons Entries="{Binding ParentEmojis}" FallbackText="{Binding GetAllEmoji}"/>
+                                </ScrollViewer>
                                 <TextBlock Grid.Column="2"
                                            DataContext="{Binding TaskItem}"
                                            Text="{Binding RepeaterListMarker}"

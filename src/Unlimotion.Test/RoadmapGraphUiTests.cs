@@ -31,6 +31,69 @@ namespace Unlimotion.Test;
 public class RoadmapGraphUiTests
 {
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ParentEmoji_GraphScrollsToLastAncestorAndOpensItsCard(bool keyboard)
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            await using var fixture = new MainWindowViewModelFixture();
+            MainControlTaskCardLayoutUiTests.ConfigureLongEmojiAncestorChain(fixture);
+            var vm = fixture.MainWindowViewModelTest;
+            await vm.Connect();
+            vm.AllTasksMode = false;
+            vm.GraphMode = true;
+            var view = new MainControl { DataContext = vm };
+            var window = CreateWindow(view);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var graph = OpenRoadmapTabAndWaitForGraphControl(view)!;
+                await ClickControlAsync(window, WaitForAutomationControl<Button>(view, "RoadmapFitButton"));
+                var task = TestHelpers.GetTask(vm, MainWindowViewModelFixture.SubTask22Id)!;
+                var title = WaitForTaskTitleTextBlock(graph, task.Id);
+                var trail = graph.GetVisualDescendants().OfType<ParentEmojiButtons>()
+                    .Single(t => ReferenceEquals(t.DataContext, task));
+                var buttons = trail.Children.OfType<Button>().ToArray();
+                await Assert.That(buttons.Length).IsEqualTo(8);
+                await Assert.That(title.Bounds.Width > 0).IsTrue();
+                var scroll = trail.FindAncestorOfType<ScrollViewer>()!;
+                var last = buttons[^1];
+                if (keyboard)
+                {
+                    buttons[^2].Focus(NavigationMethod.Tab);
+                    Dispatcher.UIThread.RunJobs();
+                    window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+                    window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+                    Dispatcher.UIThread.RunJobs();
+                    await Assert.That(last.IsFocused).IsTrue();
+                }
+                else
+                {
+                    last.BringIntoView();
+                    Dispatcher.UIThread.RunJobs();
+                }
+                await Assert.That(scroll.Offset.X > 0).IsTrue();
+                var expected = task.ParentsTasks.Single().Id;
+                await Assert.That(AutomationProperties.GetAutomationId(last)).IsEqualTo("OpenParent-" + expected);
+                if (keyboard)
+                {
+                    window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+                    window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+                }
+                else
+                    await ClickControlAsync(window, last);
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(vm.CurrentTaskItem?.Id).IsEqualTo(expected);
+                await Assert.That(vm.DetailsAreOpen).IsTrue();
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Test]
     public async Task RoadmapGraphProjection_BuildsNodesAndTypedConnections()
     {
         var fixture = new MainWindowViewModelFixture();

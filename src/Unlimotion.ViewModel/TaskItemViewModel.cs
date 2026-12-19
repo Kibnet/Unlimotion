@@ -26,6 +26,8 @@ using L10n = Unlimotion.ViewModel.Localization.Localization;
 
 namespace Unlimotion.ViewModel
 {
+    public sealed record ParentEmoji(string ParentId, string Title, string Emoji);
+
     [AddINotifyPropertyChangedInterface]
     public class TaskItemViewModel : DisposableList
     {
@@ -638,15 +640,21 @@ namespace Unlimotion.ViewModel
 
         private void RecalculateEmoji()
         {
-            var parents = GetAllParents().ToList();
-            ParentEmojiTrail = string.Concat(parents.Select(p => p.Emoji).Where(e => !string.IsNullOrEmpty(e)));
-
-            if (!parents.Any())
+            if (ParentsTasks.Count == 0)
             {
+                if (ParentEmojis.Count != 0) ParentEmojis = [];
+                ParentEmojiTrail = string.Empty;
                 GetAllEmoji = Emoji;
                 return;
             }
 
+            var entries = GetAllParents()
+                .Select(p => new ParentEmoji(p.Id, p.Title ?? string.Empty, p.Emoji))
+                .Where(entry => !string.IsNullOrEmpty(entry.Emoji))
+                .ToArray();
+            if (!ParentEmojis.SequenceEqual(entries))
+                ParentEmojis = entries;
+            ParentEmojiTrail = string.Concat(entries.Select(entry => entry.Emoji));
             GetAllEmoji = ParentEmojiTrail;
         }
 
@@ -1055,6 +1063,8 @@ namespace Unlimotion.ViewModel
 
         public string GetAllEmoji { get; set; } = "";
 
+        public IReadOnlyList<ParentEmoji> ParentEmojis { get; private set; } = [];
+
         [AlsoNotifyFor(nameof(HasParentEmojiTrail))]
         public string ParentEmojiTrail { get; set; } = "";
 
@@ -1086,18 +1096,16 @@ namespace Unlimotion.ViewModel
 
         public IEnumerable<TaskItemViewModel> GetAllParents()
         {
-            var visited = new HashSet<string>();
+            var visited = new HashSet<string> { Id };
             var orderedParents = new List<TaskItemViewModel>();
 
             void Traverse(TaskItemViewModel task)
             {
-                if (visited.Contains(task.Id))
+                if (!visited.Add(task.Id))
                     return;
 
-                visited.Add(task.Id);
-
                 // Сначала рекурсивно обходим родительские задачи
-                foreach (var parent in task.ParentsTasks.OrderBy(m => m.Title))
+                foreach (var parent in task.ParentsTasks.OrderBy(m => m.Title).ThenBy(m => m.Id, StringComparer.Ordinal))
                 {
                     Traverse(parent);
                 }
@@ -1107,7 +1115,7 @@ namespace Unlimotion.ViewModel
             }
 
             // Начинаем обход с непосредственных родителей текущей задачи
-            foreach (var task in ParentsTasks.OrderBy(m => m.Title))
+            foreach (var task in ParentsTasks.OrderBy(m => m.Title).ThenBy(m => m.Id, StringComparer.Ordinal))
             {
                 Traverse(task);
             }

@@ -485,6 +485,79 @@ public class MainControlTaskCardLayoutUiTests
     }
 
     [Test]
+    public async Task ParentEmoji_OpenByIdAndRefreshWhenOnlyTheNameChanges()
+    {
+        if (await RenderedTestProcess.RunIfNeededAsync()) return;
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(EmojiTitleTestAppBuilder));
+        await session.DispatchAsync(async () =>
+        {
+            ResetTaskCardLayoutSharedState();
+            await using var fixture = new MainWindowViewModelFixture();
+            void Seed(string id, string title, string[] parents, string[] children) =>
+                File.WriteAllText(Path.Combine(fixture.DefaultTasksFolderPath, id),
+                    JsonConvert.SerializeObject(new TaskItem
+                    {
+                        Id = id, Title = title, ParentTasks = [.. parents], ContainsTasks = [.. children]
+                    }));
+            Seed("home", "🏠 Home", [], ["plain", "b"]);
+            Seed("plain", "No icon", ["home"], ["a"]);
+            Seed("a", "📁 Same", ["plain"], ["child"]);
+            Seed("b", "📁 Same", ["home"], ["child"]);
+            Seed("child", "Example", ["b", "a"], []);
+            var (view, window) = await CreateArrangedMainControlAsync(fixture, 360, 800, "child");
+            try
+            {
+                var vm = fixture.MainWindowViewModelTest;
+                var child = vm.CurrentTaskItem!;
+                var before = (child.Title, child.Status, child.Importance, string.Join(",", child.Parents));
+                var trail = FindControlByAutomationId<ParentEmojiButtons>(view, "CurrentTaskParentEmojiTrail");
+                Button[] Buttons() => trail.Children.OfType<Button>().ToArray();
+                string Order() => string.Join(",", Buttons().Select(b => AutomationProperties.GetAutomationId(b)));
+                await Assert.That(Order()).IsEqualTo("OpenParent-home,OpenParent-a,OpenParent-b");
+                var first = TestHelpers.GetTask(vm, "a")!;
+                first.Title = "📁 Zebra";
+                RunLayoutJobs();
+                await Assert.That(Order()).IsEqualTo("OpenParent-home,OpenParent-b,OpenParent-a");
+                await Assert.That(ToolTip.GetTip(Buttons()[2])?.ToString()).IsEqualTo("📁 Zebra");
+                await Assert.That(Buttons().All(b => b.Focusable)).IsTrue();
+                var last = Buttons()[2];
+                last.Focus(NavigationMethod.Tab);
+                RunLayoutJobs();
+                SaveEmojiTitleFrame(window, "parent-navigation");
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                RunLayoutJobs();
+                await Assert.That(vm.CurrentTaskItem?.Id).IsEqualTo("a");
+                vm.TryOpenTaskById("child");
+                RunLayoutJobs();
+                var second = Buttons()[1];
+                var point = second.TranslatePoint(new Point(12, 12), window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                RunLayoutJobs();
+                await Assert.That(vm.CurrentTaskItem?.Id).IsEqualTo("b");
+                await Assert.That(vm.DetailsAreOpen).IsTrue();
+                await Assert.That((child.Title, child.Status, child.Importance, string.Join(",", child.Parents)))
+                    .IsEqualTo(before);
+                vm.TryOpenTaskById("child");
+                RunLayoutJobs();
+                vm.Settings.IsTaskSpaceSwitching = true;
+                Buttons()[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Assert.That(vm.CurrentTaskItem?.Id).IsEqualTo("child");
+                vm.Settings.IsTaskSpaceSwitching = false;
+                first.Title = "No emoji";
+                RunLayoutJobs();
+                last.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Assert.That(vm.CurrentTaskItem?.Id).IsEqualTo("child");
+            }
+            finally { CloseWindow(window); }
+        }, CancellationToken.None);
+    }
+
+    private static string TrailText(ParentEmojiButtons trail) =>
+        string.Concat(trail.Children.OfType<Button>().Select(button => ((EmojiTextBlock)button.Content!).EmojiText));
+
+    [Test]
     public async Task CurrentTaskCard_ParentEmojiTrail_ShowsAncestorsBeforeTaskId()
     {
         await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
@@ -513,11 +586,11 @@ public class MainControlTaskCardLayoutUiTests
 
                 var title = FindControlByAutomationId<Control>(view, "CurrentTaskTitleTextBox");
                 var id = FindControlByAutomationId<Control>(view, "CurrentTaskIdTextBlock");
-                var trail = FindControlByAutomationId<EmojiTextBlock>(view, "CurrentTaskParentEmojiTrail");
+                var trail = FindControlByAutomationId<ParentEmojiButtons>(view, "CurrentTaskParentEmojiTrail");
                 var actions = FindControlByAutomationId<Control>(view, "CurrentTaskActionsMenuButton");
 
                 await Assert.That(expectedTrail).IsEqualTo("🧭🛠");
-                await Assert.That(trail.EmojiText).IsEqualTo(expectedTrail);
+                await Assert.That(TrailText(trail)).IsEqualTo(expectedTrail);
                 await Assert.That(IsVisibleAndArranged(trail)).IsTrue();
                 await Assert.That(GetTopEdge(view, trail)).IsGreaterThanOrEqualTo(GetBottomEdge(view, title) - 1);
                 await Assert.That(GetRightEdge(view, trail)).IsLessThan(GetLeftEdge(view, id));
@@ -557,14 +630,14 @@ public class MainControlTaskCardLayoutUiTests
 
                 var task = fixture.MainWindowViewModelTest.CurrentTaskItem!;
                 var ancestor = task.ParentsTasks.OrderBy(parent => parent.Id).First();
-                var trail = FindControlByAutomationId<EmojiTextBlock>(view, "CurrentTaskParentEmojiTrail");
+                var trail = FindControlByAutomationId<ParentEmojiButtons>(view, "CurrentTaskParentEmojiTrail");
 
                 ancestor.Title = "🧭 Renamed ancestor";
                 RunLayoutJobs();
 
                 var expectedTrail = string.Concat(task.GetAllParents().Select(parent => parent.Emoji));
-                await Assert.That(trail.EmojiText).IsEqualTo(expectedTrail);
-                await Assert.That(trail.EmojiText).Contains("🧭");
+                await Assert.That(TrailText(trail)).IsEqualTo(expectedTrail);
+                await Assert.That(TrailText(trail)).Contains("🧭");
             }
             finally
             {
@@ -631,10 +704,10 @@ public class MainControlTaskCardLayoutUiTests
                 var diskBefore = File.ReadAllText(Path.Combine(fixture.DefaultTasksFolderPath, parent.Id));
                 TestHelpers.SetCurrentTask(vm, MainWindowViewModelFixture.SubTask22Id);
                 RunLayoutJobs();
-                var beforeTrail = FindControlByAutomationId<EmojiTextBlock>(view, "CurrentTaskParentEmojiTrail");
+                var beforeTrail = FindControlByAutomationId<ParentEmojiButtons>(view, "CurrentTaskParentEmojiTrail");
                 await Assert.That(IsVisibleAndArranged(beforeTrail)).IsTrue();
-                await Assert.That(beforeTrail.EmojiText).Contains(originalEmoji);
-                await Assert.That(beforeTrail.EmojiText).Contains("🛠");
+                await Assert.That(TrailText(beforeTrail)).Contains(originalEmoji);
+                await Assert.That(TrailText(beforeTrail)).Contains("🛠");
                 SaveEmojiTitleFrame(window, capturePrefix + "card-before");
 
                 var changeIndex = 0;
@@ -671,7 +744,7 @@ public class MainControlTaskCardLayoutUiTests
                     {
                         var descendant = TestHelpers.SetCurrentTask(vm, descendantId);
                         RunLayoutJobs();
-                        var trail = FindControlByAutomationId<EmojiTextBlock>(view, "CurrentTaskParentEmojiTrail");
+                        var trail = FindControlByAutomationId<ParentEmojiButtons>(view, "CurrentTaskParentEmojiTrail");
                         var expectedTitle = $"{emoji} Проект";
                         var trailReady = await TestHelpers.WaitUntilAsync(() =>
                         {
@@ -684,7 +757,7 @@ public class MainControlTaskCardLayoutUiTests
                             return ReferenceEquals(trail.DataContext, descendant) &&
                                 parent.Title == expectedTitle && parent.Emoji == emoji &&
                                 editedAncestor.Title == expectedTitle && editedAncestor.Emoji == emoji &&
-                                IsVisibleAndArranged(trail) && trail.EmojiText == expectedTrail &&
+                                IsVisibleAndArranged(trail) && TrailText(trail) == expectedTrail &&
                                 descendant.ParentEmojiTrail == expectedTrail && descendant.GetAllEmoji == expectedTrail;
                         }, TimeSpan.FromSeconds(2));
                         if (!trailReady)
@@ -693,7 +766,7 @@ public class MainControlTaskCardLayoutUiTests
                                 ExpectedTitle = expectedTitle, parent.Id, parent.Title, parent.Emoji,
                                 CacheIsParent = ReferenceEquals(TestHelpers.GetTask(vm, parent.Id), parent),
                                 CacheTitle = TestHelpers.GetTask(vm, parent.Id).Title,
-                                descendant.ParentEmojiTrail, descendant.GetAllEmoji, TrailText = trail.EmojiText,
+                                descendant.ParentEmojiTrail, descendant.GetAllEmoji, TrailText = TrailText(trail),
                                 TrailIsDescendant = ReferenceEquals(trail.DataContext, descendant),
                                 Ancestors = descendant.GetAllParents().Select(ancestor => new
                                 {
@@ -704,17 +777,17 @@ public class MainControlTaskCardLayoutUiTests
                         await Assert.That(trailReady).IsTrue();
                         SaveEmojiTitleFrame(window, capturePrefix + $"{changeIndex}-" + (descendantId == grandchildId ? "grandchild-after" : "card-after"));
                         await Assert.That(IsVisibleAndArranged(trail)).IsTrue();
-                        await Assert.That(trail.EmojiText).Contains("🛠");
+                        await Assert.That(TrailText(trail)).Contains("🛠");
                         if (emoji.Length > 0)
                         {
-                            await Assert.That(trail.EmojiText).Contains(emoji);
+                            await Assert.That(TrailText(trail)).Contains(emoji);
                             await Assert.That(descendant.GetAllEmoji).Contains(emoji);
                         }
                         else
                         {
-                            await Assert.That(trail.EmojiText).IsEqualTo("🛠");
+                            await Assert.That(TrailText(trail)).IsEqualTo("🛠");
                         }
-                        await Assert.That(trail.EmojiText)
+                        await Assert.That(TrailText(trail))
                             .IsEqualTo(string.Concat(descendant.GetAllParents().Select(ancestor => ancestor.Emoji)));
                     }
                     await Assert.That(File.ReadAllText(Path.Combine(fixture.DefaultTasksFolderPath, parent.Id)))
@@ -763,10 +836,10 @@ public class MainControlTaskCardLayoutUiTests
                     });
                 window = createdWindow;
 
-                var trail = FindControlByAutomationId<EmojiTextBlock>(view, "CurrentTaskParentEmojiTrail");
+                var trail = FindControlByAutomationId<ParentEmojiButtons>(view, "CurrentTaskParentEmojiTrail");
 
                 await Assert.That(trail.IsVisible).IsFalse();
-                await Assert.That(trail.EmojiText).IsEmpty();
+                await Assert.That(TrailText(trail)).IsEmpty();
             }
             finally
             {
@@ -1444,7 +1517,7 @@ public class MainControlTaskCardLayoutUiTests
 
                 var scrollViewer = FindControlByAutomationId<ScrollViewer>(view, "CurrentTaskDetailsScrollViewer");
                 var card = FindControlByAutomationId<Control>(view, "CurrentTaskCard");
-                var parentEmojiTrail = FindControlByAutomationId<EmojiTextBlock>(card, "CurrentTaskParentEmojiTrail");
+                var parentEmojiTrail = FindControlByAutomationId<ParentEmojiButtons>(card, "CurrentTaskParentEmojiTrail");
                 // Exercise the storage echo that can arrive from the fixture's autosave.
                 // The ancestor chain must survive it before we check the layout.
                 await fixture.MainWindowViewModelTest.taskRepository!.Update(
@@ -1464,7 +1537,7 @@ public class MainControlTaskCardLayoutUiTests
                     .IsLessThanOrEqualTo(GetTopEdge(scrollViewer, parentEmojiTrail));
                 AssertTaskHeaderAlignment(header);
                 await Assert.That(IsVisibleAndArranged(parentEmojiTrail)).IsTrue();
-                await Assert.That(parentEmojiTrail.EmojiText).IsEqualTo(LongEmojiAncestorTrail);
+                await Assert.That(TrailText(parentEmojiTrail)).IsEqualTo(LongEmojiAncestorTrail);
                 AssertHorizontallyContained(scrollViewer, parentEmojiTrail);
                 AssertHasClass(createMenuButton, "TaskCreateMenuButton");
                 AssertCreateMenuContainsTaskCommands(createMenuButton);
@@ -1569,7 +1642,7 @@ public class MainControlTaskCardLayoutUiTests
                             FindControlByAutomationId<Control>(card, "CurrentTaskHeader"),
                             FindControlByAutomationId<Control>(card, "CurrentTaskTitleTextBox"));
                         await Assert.That(GetTopEdge(scroll, commandBar)).IsLessThanOrEqualTo(
-                            GetTopEdge(scroll, FindControlByAutomationId<EmojiTextBlock>(card, "CurrentTaskParentEmojiTrail")));
+                            GetTopEdge(scroll, FindControlByAutomationId<ParentEmojiButtons>(card, "CurrentTaskParentEmojiTrail")));
                     }
                     else
                         AssertTaskActionsMenuSitsAfterIdBelowTitle(view);
@@ -2517,7 +2590,7 @@ public class MainControlTaskCardLayoutUiTests
     private const int LongEmojiAncestorCount = 8;
     private static readonly string LongEmojiAncestorTrail = string.Concat(Enumerable.Repeat("🧭", LongEmojiAncestorCount));
 
-    private static void ConfigureLongEmojiAncestorChain(MainWindowViewModelFixture fixture)
+    internal static void ConfigureLongEmojiAncestorChain(MainWindowViewModelFixture fixture)
     {
         // Set up the actual storage input before Connect. VM-only relations disappear
         // when an autosave reapplies the authoritative graph from the task files.
