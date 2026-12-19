@@ -1182,41 +1182,36 @@ namespace Unlimotion.ViewModel
             var wasAllTasksSearchActive = false;
             var rootItems = RootCollectionFactory?.Invoke() ?? new ObservableCollectionExtended<TaskWrapperViewModel>();
             ReadOnlyObservableCollection<TaskWrapperViewModel>? pendingRootBinding = null;
+            // The root rule only changes when entering/leaving search. A timer per
+            // emoji would rescan the entire tree once for every catalog entry.
+            var searchingRoots = Search.WhenAnyValue(s => s.SearchText)
+                .Publish(shared => shared.Take(1).Concat(
+                    shared.Throttle(TimeSpan.FromMilliseconds(SearchDefinition.DefaultThrottleMs),
+                        EmojiSearchRefreshScheduler ?? DefaultScheduler.Instance)))
+                .Select(text => !string.IsNullOrEmpty(text))
+                .DistinctUntilChanged();
+
             var emojiRootFilter = _emojiFilters.ToObservableChangeSet()
                 .AutoRefreshOnObservable(filter => filter.WhenAnyValue(e => e.ShowTasks))
-                .AutoRefreshOnObservable(filter => this.Search.WhenAnyValue(s => s.SearchText)
-                    .Throttle(TimeSpan.FromMilliseconds(SearchDefinition.DefaultThrottleMs), EmojiSearchRefreshScheduler ?? DefaultScheduler.Instance)
-                    .DistinctUntilChanged())
                 .ToCollection()
-                .Select(filter =>
+                .CombineLatest(searchingRoots, (filters, searching) =>
                 {
+                    var selected = filters.Where(e => e.ShowTasks).ToArray();
                     bool Predicate(TaskItemViewModel task)
                     {
-                        if (!string.IsNullOrEmpty(this.Search.SearchText))
-                        {
-                            if (filter.All(e => !e.ShowTasks))
-                            {
-                                return true;
-                            }
-                            
-                            foreach (var item in filter.Where(e => e.ShowTasks))
-                            {
-                                if (string.IsNullOrEmpty(item?.Emoji)) continue;
+                        if (selected.Length == 0)
+                            return searching || task.Parents.Count == 0;
 
-                                if (task.GetAllEmoji.Contains(item.Emoji) || (task.Title ?? "").Contains(item.Emoji))
-                                    return true;
+                        foreach (var item in selected)
+                        {
+                            if (!searching)
+                            {
+                                if (task.Id == item.Source?.Id) return true;
+                                continue;
                             }
-                            return false;
-                        }
-                        
-                        if (filter.All(e => !e.ShowTasks))
-                        {
-                            return task.Parents.Count == 0;
-                        }
 
-                        foreach (var item in filter.Where(e => e.ShowTasks))
-                        {
-                            if (task.Id == item.Source?.Id)
+                            if (string.IsNullOrEmpty(item.Emoji)) continue;
+                            if (task.GetAllEmoji.Contains(item.Emoji) || (task.Title ?? "").Contains(item.Emoji))
                                 return true;
                         }
 

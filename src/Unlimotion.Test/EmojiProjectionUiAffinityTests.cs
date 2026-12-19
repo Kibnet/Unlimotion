@@ -331,6 +331,26 @@ public class EmojiProjectionUiAffinityTests
     }
 
     [Test]
+    public async Task RootProjection_RestoredSearchIncludesNestedTaskBeforeAnyTimerRuns()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            await using var fixture = new MainWindowViewModelFixture();
+            var vm = fixture.MainWindowViewModelTest;
+            var timer = new ControlledRootScheduler();
+            vm.EmojiSearchRefreshScheduler = timer;
+            vm.CompactStartupRootProjection = true;
+            vm.Search.SearchText = MainWindowViewModelFixture.SubTask22Id;
+            await vm.Connect();
+            var child = TestHelpers.GetTask(vm, MainWindowViewModelFixture.SubTask22Id);
+            await Assert.That(child.Parents.Count).IsGreaterThan(0);
+            await Assert.That(vm.CurrentAllTasksItems.Any(item => item.TaskItem.Id == child.Id)).IsTrue();
+            await Assert.That(timer.PendingCount).IsEqualTo(0);
+        }, CancellationToken.None);
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task RootProjection_DelayedSearchRefresh_FromUiOrWorker_HasUiAffinity(bool worker)
@@ -351,7 +371,9 @@ public class EmojiProjectionUiAffinityTests
             TestHelpers.GetTask(vm, MainWindowViewModelFixture.BlockedTask6Id).Title = "❌ Gamma nested target";
             vm.EmojiFilters.Single(filter => filter.Emoji == "❌").ShowTasks = true;
             timer.RunAll();
+            await Assert.That(vm.EmojiFilters.Count).IsGreaterThan(1);
             vm.Search.SearchText = "target";
+            await Assert.That(timer.PendingCount).IsEqualTo(1);
             probe.RecordQuiescentSnapshot(vm.CurrentAllTasksItems);
             probe.ClearEvents();
             if (worker) await Task.Run(timer.RunAll).WaitAsync(TimeSpan.FromSeconds(10));
@@ -519,6 +541,7 @@ public class EmojiProjectionUiAffinityTests
 internal sealed class ControlledRootScheduler : IScheduler
 {
     private readonly ConcurrentQueue<Action> _pending = new();
+    public int PendingCount => _pending.Count;
     public DateTimeOffset Now => DateTimeOffset.UtcNow;
     public Exception? Rejection { get; set; }
     public IDisposable Schedule<TState>(TState state, Func<IScheduler, TState, IDisposable> action)
