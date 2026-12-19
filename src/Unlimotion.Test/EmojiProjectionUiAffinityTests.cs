@@ -331,6 +331,37 @@ public class EmojiProjectionUiAffinityTests
     }
 
     [Test]
+    public async Task CompactRoots_ClearSearchNeverPublishesUnrelatedChildrenAsRoots()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            await using var fixture = new MainWindowViewModelFixture();
+            var vm = fixture.MainWindowViewModelTest;
+            var timer = new ControlledRootScheduler();
+            vm.EmojiSearchRefreshScheduler = timer;
+            vm.CompactStartupRootProjection = true;
+            vm.Search.SearchText = MainWindowViewModelFixture.SubTask22Id;
+            await vm.Connect();
+            var parent = TestHelpers.GetTask(vm, MainWindowViewModelFixture.RootTask2Id);
+            var other = TestHelpers.GetTask(vm, MainWindowViewModelFixture.SubTask41Id);
+            await Assert.That(other.Parents.Count).IsGreaterThan(0);
+            await Assert.That(vm.CurrentAllTasksItems.Single().TaskItem.Id).IsEqualTo(MainWindowViewModelFixture.SubTask22Id);
+            var exposed = false;
+            ((INotifyCollectionChanged)vm.CurrentAllTasksItems).CollectionChanged += (_, _) =>
+                exposed |= vm.CurrentAllTasksItems.Any(item => item.TaskItem.Id == other.Id);
+            vm.Search.SearchText = string.Empty;
+            // Keep the independent mode timer pending until the text stage delivers.
+            await Assert.That(await TestHelpers.WaitUntilAsync(
+                () => vm.CurrentAllTasksItems.Any(item => item.TaskItem.Id == parent.Id),
+                TimeSpan.FromSeconds(5))).IsTrue();
+            timer.RunAll();
+            await Assert.That(exposed).IsFalse();
+            await Assert.That(vm.CurrentAllTasksItems.All(item => item.TaskItem.Parents.Count == 0)).IsTrue();
+        }, CancellationToken.None);
+    }
+
+    [Test]
     public async Task RootProjection_RestoredSearchIncludesNestedTaskBeforeAnyTimerRuns()
     {
         await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
