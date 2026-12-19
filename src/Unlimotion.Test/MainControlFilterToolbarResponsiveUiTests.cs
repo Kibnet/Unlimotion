@@ -31,6 +31,57 @@ namespace Unlimotion.Test;
 public class MainControlFilterToolbarResponsiveUiTests
 {
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Toolbar_EmojiInputMethod_FollowsEditingAndPreservesQuery(bool exclude)
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            await using var fixture = new MainWindowViewModelFixture();
+            var vm = fixture.MainWindowViewModelTest;
+            await vm.Connect();
+            vm.AllTasksMode = true;
+            vm.DetailsAreOpen = false;
+            await PrepareEmojiFilterData(vm);
+            var view = new MainControl { DataContext = vm };
+            var window = CreateWindow(view, 390, 760);
+            try
+            {
+                window.Show();
+                RunLayoutJobs();
+                SelectTab(view, 0);
+                var (include, excluded) = FindVisibleToolbarEmojiFilterControls(FindVisibleFilterToolbar(view));
+                var control = exclude ? excluded : include;
+                var input = GetEmojiFilterInput(control);
+                await ClickControlAsync(window, input);
+                RunLayoutJobs();
+                await Assert.That(input.IsReadOnly).IsTrue();
+                await Assert.That(InputMethod.GetIsInputMethodEnabled(input)).IsFalse();
+
+                await ClickControlAsync(window, input);
+                RunLayoutJobs();
+                await Assert.That(input.IsFocused).IsTrue();
+                await Assert.That(input.IsReadOnly).IsFalse();
+                await Assert.That(InputMethod.GetIsInputMethodEnabled(input)).IsTrue();
+                TypeText(window, "library");
+                RunLayoutJobs();
+                await ClickControlAsync(window, input);
+                RunLayoutJobs();
+                await Assert.That(input.Text).IsEqualTo("library");
+                await Assert.That(GetEmojiFilterListItems(GetEmojiFilterList(control)).Count).IsEqualTo(1);
+
+                PressKey(window, Key.Escape, PhysicalKey.Escape);
+                PressKey(window, Key.Escape, PhysicalKey.Escape);
+                RunLayoutJobs();
+                await Assert.That(input.IsReadOnly).IsTrue();
+                await Assert.That(InputMethod.GetIsInputMethodEnabled(input)).IsFalse();
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Test]
     [Unlimotion.Testing.FreshTestProcess]
     [Arguments(false)]
     [Arguments(true)]

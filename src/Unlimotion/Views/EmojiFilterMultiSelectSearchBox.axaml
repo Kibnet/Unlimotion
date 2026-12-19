@@ -102,6 +102,7 @@
         <TextBox x:Name="PART_Input"
                  Classes="EmojiFilterSummaryInput"
                  IsReadOnly="True"
+                 InputMethod.IsInputMethodEnabled="{Binding !$self.IsReadOnly}"
                  TextChanged="Input_OnTextChanged"/>
         <TextBlock x:Name="PART_ExcludeMarker"
                    Classes="EmojiFilterExcludeMarker"
