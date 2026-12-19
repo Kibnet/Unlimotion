@@ -805,6 +805,7 @@ namespace Unlimotion.ViewModel
             CurrentGraphItem = null;
             CurrentLastOpenedItem = null;
             _lastSelectedAllTasksItem = null;
+            _selectedAllTasksPath = null;
         }
 
         private async Task ConnectCore(
@@ -913,6 +914,7 @@ namespace Unlimotion.ViewModel
                         if (m != null)
                         {
                             _lastSelectedAllTasksItem = m.TaskItem;
+                            _selectedAllTasksPath = GetRowPath(m);
                             if (CurrentTaskItem != m.TaskItem)
                                 CurrentTaskItem = m.TaskItem;
                         }
@@ -1288,7 +1290,7 @@ namespace Unlimotion.ViewModel
                     ? rootChanges.ObserveOn(CurrentThreadScheduler.Instance)
                     : DeliverRootProjection(rootChanges, RootUiDeliveryScheduler ?? RxSchedulers.MainThreadScheduler, ownerThreadId.Value, RootDeliveryTrace))
                     .Bind(rootItems, new SortedObservableCollectionAdaptor<TaskWrapperViewModel, string>(resetThreshold))
-                    .Subscribe(_ =>
+                    .Subscribe(changes =>
                     {
                         var isSearchActive = !string.IsNullOrWhiteSpace(Search.SearchText);
                         if (!isSearchActive && wasAllTasksSearchActive && AllTasksMode)
@@ -1300,6 +1302,16 @@ namespace Unlimotion.ViewModel
                         else
                         {
                             wasAllTasksSearchActive = isSearchActive;
+                            // Binding a replacement root can clear TreeView.SelectedItem.
+                            // Rebind just the selected branch, never scan unrelated subtrees.
+                            if (!isSearchActive && AllTasksMode &&
+                                _selectedAllTasksPath is { Length: > 1 } path &&
+                                CurrentTaskItem?.Id == path[^1] &&
+                                changes.Any(change => change.Key == path[0] &&
+                                    change.Reason is ChangeReason.Add or ChangeReason.Update))
+                            {
+                                RestoreCurrentAllTasksSelection();
+                            }
                         }
                     })
                     .AddToDispose(connectionDisposableList);
@@ -3089,7 +3101,7 @@ namespace Unlimotion.ViewModel
                 return true;
             }
 
-            var wrapper = FindTaskWrapperViewModel(taskItem, CurrentAllTasksItems);
+            var wrapper = ResolveAllTasksRow(taskItem);
             if (wrapper == null)
             {
                 if (IsSameTask(CurrentAllTasksItem?.TaskItem, taskItem))
@@ -3105,7 +3117,7 @@ namespace Unlimotion.ViewModel
                 CurrentTaskItem = taskItem;
             }
 
-            ExpandParentNodesForTask(taskItem);
+            SelectAllTasksRow(wrapper);
             return IsSameTask(CurrentAllTasksItem?.TaskItem, taskItem);
         }
 
@@ -3128,32 +3140,49 @@ namespace Unlimotion.ViewModel
             return restored && !promotedChildPendingRemoval;
         }
 
-        private void ExpandParentNodesForTask(TaskItemViewModel? taskItem)
+        private static string[] GetRowPath(TaskWrapperViewModel row)
         {
-            if (taskItem == null)
-                return;
+            var path = new Stack<string>();
+            for (TaskWrapperViewModel? current = row; current != null; current = current.Parent)
+                path.Push(current.Id);
+            return path.ToArray();
+        }
 
-            // Get the parent chain from root to the selected task
-            var parentChain = taskItem.GetFirstParentsPath().ToList();
-
-            // Expand each parent in the chain
-            foreach (var parentTask in parentChain)
+        private TaskWrapperViewModel? ResolveAllTasksRow(TaskItemViewModel task)
+        {
+            // A task can occur under several parents. Resolve the clicked path against
+            // live rows because a refresh can replace wrappers without changing IDs.
+            if (_selectedAllTasksPath is { Length: > 0 } path && path[^1] == task.Id)
             {
-                var parentWrapper = FindTaskWrapperViewModel(parentTask, CurrentAllTasksItems);
-                if (parentWrapper != null)
+                var rows = CurrentAllTasksItems;
+                for (var index = 0; index < path.Length; index++)
                 {
-                    parentWrapper.IsExpanded = true;
-                    // Access SubTasks to ensure collection is initialized
-                    var _ = parentWrapper.SubTasks;
+                    var row = SnapshotWrappers(rows).FirstOrDefault(candidate => candidate.Id == path[index]);
+                    if (row == null) break;
+                    if (index == path.Length - 1) return row;
+                    rows = row.SubTasks;
                 }
             }
-            var wrapper = FindTaskWrapperViewModel(taskItem, CurrentAllTasksItems);
-            // Ensure the selected item is refreshed for AutoScrollToSelectedItem
-            if (wrapper != null)
-            {
-                CurrentAllTasksItem = wrapper;
-            }
+
+            return FindTaskWrapperViewModel(task, CurrentAllTasksItems);
         }
+
+        private void SelectAllTasksRow(TaskWrapperViewModel row)
+        {
+            var ancestors = new Stack<TaskWrapperViewModel>();
+            for (var parent = row.Parent; parent != null; parent = parent.Parent)
+                ancestors.Push(parent);
+            foreach (var ancestor in ancestors)
+                ancestor.IsExpanded = true;
+            CurrentAllTasksItem = row;
+        }
+
+        private void ExpandParentNodesForTask(TaskItemViewModel? taskItem)
+        {
+            if (taskItem != null && ResolveAllTasksRow(taskItem) is { } row)
+                SelectAllTasksRow(row);
+        }
+
         public string Title { get; set; }
         [AlsoNotifyFor(nameof(IsInitialTaskLoadingOverlayVisible))]
         public bool IsTasksLoading { get; private set; }
@@ -3180,6 +3209,7 @@ namespace Unlimotion.ViewModel
 
         private ReadOnlyObservableCollection<TaskWrapperViewModel> _currentItems = EmptyTaskWrappers;
         private TaskItemViewModel? _lastSelectedAllTasksItem;
+        private string[]? _selectedAllTasksPath;
         public ReadOnlyObservableCollection<TaskWrapperViewModel> CurrentAllTasksItems { get; set; }
 
         internal const int MaximumPendingRootBatches = 4096;

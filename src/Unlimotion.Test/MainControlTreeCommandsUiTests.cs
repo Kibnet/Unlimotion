@@ -18,6 +18,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using DynamicData;
 using Unlimotion;
 using Unlimotion.ViewModel;
 using Unlimotion.Views;
@@ -31,6 +32,100 @@ namespace Unlimotion.Test;
 public class MainControlTreeCommandsUiTests
 {
     private const int SearchExpansionWaitMilliseconds = 15000;
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AllTasks_ClickSharedChildPreservesTheClickedBranchAcrossRefresh(bool scroll)
+    {
+        if (await RenderedTestProcess.RunIfNeededAsync()) return;
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(EmojiTitleTestAppBuilder));
+        await session.DispatchAsync(async () =>
+        {
+            await using var fixture = new MainWindowViewModelFixture();
+            var vm = fixture.MainWindowViewModelTest;
+            await vm.Connect();
+            vm.AllTasksMode = true;
+            vm.DetailsAreOpen = false;
+            var child = TestHelpers.GetTask(vm, MainWindowViewModelFixture.SubTask22Id);
+            var first = child.ParentsTasks.First();
+            var other = child.ParentsTasks.Single(parent => parent != first);
+            if (scroll)
+            {
+                vm.CurrentSortDefinition = vm.SortDefinitions.First(item => item.Id == "title-ascending");
+                first.Title = "AAA first branch";
+                other.Title = "ZZZ other branch";
+                await Task.WhenAll(first.SealPendingSaves(), other.SealPendingSaves());
+            }
+
+            TaskWrapperViewModel Branch(TaskItemViewModel parent) =>
+                vm.CurrentAllTasksItems.Single(row => row.Id == parent.Id);
+            Branch(first).IsExpanded = true;
+            Branch(other).IsExpanded = true;
+            var target = Branch(other).SubTasks.Single(row => row.Id == child.Id);
+            var view = new MainControl { DataContext = vm };
+            var window = CreateWindow(view);
+            window.Height = scroll ? 320 : 460;
+            try
+            {
+                window.Show();
+                var tree = view.FindControl<TreeView>("AllTasksTree")!;
+                Dispatcher.UIThread.RunJobs();
+                if (scroll) tree.ScrollIntoView(Branch(other));
+                await Assert.That(await TestHelpers.WaitUntilAsync(() => tree.TreeContainerFromItem(target) != null,
+                    TimeSpan.FromSeconds(5))).IsTrue();
+                var container = (TreeViewItem)tree.TreeContainerFromItem(target)!;
+                container.BringIntoView();
+                Dispatcher.UIThread.RunJobs();
+                var title = container.GetVisualDescendants().OfType<TextBlock>().Single(control =>
+                    AutomationProperties.GetAutomationId(control) == "InlineTaskTitleTextBlock");
+                await Assert.That(IntersectsVisibleBounds(tree, container)).IsTrue();
+                if (scroll)
+                {
+                    var duplicate = Branch(first).SubTasks.Single(row => row.Id == child.Id);
+                    var otherContainer = FindWrapperTreeItemOrDefault(tree, duplicate);
+                    await Assert.That(otherContainer != null && IntersectsVisibleBounds(tree, otherContainer)).IsFalse();
+                }
+                var selections = new List<TaskWrapperViewModel>();
+                tree.SelectionChanged += (_, e) => selections.AddRange(e.AddedItems.OfType<TaskWrapperViewModel>());
+                await ClickControlAsync(window, title);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                await Assert.That(vm.CurrentTaskItem?.Id).IsEqualTo(child.Id);
+                await Assert.That(selections.Any(row => row.Id == child.Id && row.Parent?.Id == first.Id)).IsFalse();
+                await Assert.That(vm.CurrentAllTasksItem).IsSameReferenceAs(target);
+                await Assert.That(tree.SelectedItem).IsSameReferenceAs(target);
+                vm.SelectCurrentTask();
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                await Assert.That(tree.SelectedItem).IsSameReferenceAs(target);
+                await Assert.That(vm.CurrentAllTasksItem).IsSameReferenceAs(target);
+                vm.taskRepository!.Tasks.AddOrUpdate(other);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                var refreshed = Branch(other).SubTasks.Single(row => row.Id == child.Id);
+                await Assert.That(ReferenceEquals(refreshed, target)).IsFalse();
+                await Assert.That(selections.Any(row => row.Id == child.Id && row.Parent?.Id == first.Id)).IsFalse();
+                await Assert.That(vm.CurrentAllTasksItem).IsSameReferenceAs(refreshed);
+                await Assert.That(tree.SelectedItem).IsSameReferenceAs(refreshed);
+                await Assert.That(await TestHelpers.WaitUntilAsync(() => tree.TreeContainerFromItem(refreshed) != null,
+                    TimeSpan.FromSeconds(5))).IsTrue();
+                var refreshedRow = (TreeViewItem)tree.TreeContainerFromItem(refreshed)!;
+                window.UpdateLayout();
+                var point = refreshedRow.TranslatePoint(default, tree);
+                await Assert.That(point.HasValue && point.Value.Y >= 0 &&
+                    point.Value.Y + refreshedRow.Bounds.Height <= tree.Bounds.Height).IsTrue();
+                if (Environment.GetEnvironmentVariable("UNLIMOTION_TEST_CAPTURE_FRAMES") == "1" &&
+                    Environment.GetEnvironmentVariable("UNLIMOTION_TEST_TRACE_DIRECTORY") is { Length: > 0 } directory)
+                {
+                    using var frame = window.CaptureRenderedFrame();
+                    frame!.Save(System.IO.Path.Combine(directory, $"shared-child-{scroll}.png"));
+                }
+                // A removed path must not retain an orphan wrapper.
+                vm.taskRepository.Tasks.RemoveKey(other.Id);
+                vm.SelectCurrentTask();
+                await Assert.That(vm.CurrentAllTasksItem?.Parent?.Id).IsEqualTo(first.Id);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
 
     [Test]
     public async Task TaskOutlinePastePreviewDialog_LargePreview_IsScrollableAndShowsLastTask()
