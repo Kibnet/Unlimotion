@@ -684,6 +684,9 @@
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
+        <Style Selector="TreeViewItem.TouchDropTarget /template/ Border#PART_LayoutRoot">
+            <Setter Property="Background" Value="{DynamicResource SystemControlHighlightListAccentLowBrush}"/>
+        </Style>
         <Style Selector="PathIcon.RemoveButtonIcon">
             <Setter Property="Data" Value="M15.5,5.9 L14.1,4.5 L10,8.6 L5.9,4.5 L4.5,5.9 L8.6,10 L4.5,14.1 L5.9,15.5 L10,11.4 L14.1,15.5 L15.5,14.1 L11.4,10 Z"/>
             <Setter Property="Width" Value="12"/>

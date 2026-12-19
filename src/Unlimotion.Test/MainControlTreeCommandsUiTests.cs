@@ -34,6 +34,110 @@ public class MainControlTreeCommandsUiTests
     private const int SearchExpansionWaitMilliseconds = 15000;
 
     [Test]
+    public async Task TreeTouch_HoldHighlightsTargetAndAddsChildOnlyOnRelease()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            await using var fixture = new MainWindowViewModelFixture();
+            var vm = fixture.MainWindowViewModelTest;
+            await vm.Connect();
+            vm.AllTasksMode = true;
+            vm.DetailsAreOpen = false;
+            var view = new MainControl { DataContext = vm };
+            var window = CreateWindow(view);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                const string id = MainWindowViewModelFixture.RootTask2Id;
+                const string parentId = MainWindowViewModelFixture.RootTask1Id;
+                var parent = TestHelpers.GetTask(vm, parentId)!;
+                var task = TestHelpers.GetTask(vm, id)!;
+                var title = WaitForInlineTitleTextBlock(view, id, "AllTasksTree");
+                var target = WaitForInlineTitleTextBlock(view, parentId, "AllTasksTree");
+                var item = target.FindAncestorOfType<TreeViewItem>()!;
+                var pointer = new Avalonia.Input.Pointer(4, PointerType.Touch, true);
+                var down = new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed);
+                var up = new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased);
+                title.RaiseEvent(new PointerPressedEventArgs(title, pointer, window,
+                    GetControlCenterPoint(window, title), 1, down, KeyModifiers.None, 1));
+                await Assert.That(await TestHelpers.WaitUntilAsync(
+                    () => vm.CurrentAllTasksItem?.Id == id, TimeSpan.FromSeconds(4))).IsTrue();
+                var end = GetControlCenterPoint(window, target);
+                title.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, title, pointer, window,
+                    end, 1500, down, KeyModifiers.None));
+                await Assert.That(item.Classes.Contains("TouchDropTarget")).IsTrue();
+                await Assert.That(parent.Contains.Contains(id)).IsFalse();
+                await Assert.That(FindInlineTitleEditor(view, id)).IsNull();
+                title.RaiseEvent(new PointerReleasedEventArgs(title, pointer, window, end, 1600,
+                    up, KeyModifiers.None, MouseButton.Left));
+                await Assert.That(item.Classes.Contains("TouchDropTarget")).IsFalse();
+                await Assert.That(await TestHelpers.WaitUntilAsync(
+                    () => parent.Contains.Contains(id) && task.Parents.Contains(parentId),
+                    TimeSpan.FromSeconds(5))).IsTrue();
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Test]
+    public async Task TreeTouch_TitleDefersEditingUntilReleaseAndCancelsOnSwipe()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            await using var fixture = new MainWindowViewModelFixture();
+            var vm = fixture.MainWindowViewModelTest;
+            await vm.Connect();
+            vm.AllTasksMode = true;
+            vm.DetailsAreOpen = false;
+            var view = new MainControl { DataContext = vm };
+            var window = CreateWindow(view);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                const string id = MainWindowViewModelFixture.RootTask2Id;
+                var title = WaitForInlineTitleTextBlock(view, id, "AllTasksTree");
+                var start = GetControlCenterPoint(window, title);
+                var before = vm.CurrentAllTasksItem;
+                await Assert.That(before?.Id == id).IsFalse();
+                var down = new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed);
+                var up = new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased);
+                void Press(IPointer pointer) => title.RaiseEvent(new PointerPressedEventArgs(
+                    title, pointer, window, start, 1, down, KeyModifiers.None, 1));
+                void Release(IPointer pointer, Point point) => title.RaiseEvent(new PointerReleasedEventArgs(
+                    title, pointer, window, point, 50, up, KeyModifiers.None, MouseButton.Left));
+                var swipe = new Avalonia.Input.Pointer(1, PointerType.Touch, true);
+                Press(swipe);
+                await Assert.That(ReferenceEquals(before, vm.CurrentAllTasksItem)).IsTrue();
+                var end = start + new Point(0, 60);
+                title.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, title, swipe, window,
+                    end, 30, down, KeyModifiers.None));
+                Release(swipe, end);
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(ReferenceEquals(before, vm.CurrentAllTasksItem)).IsTrue();
+                await Assert.That(FindInlineTitleEditor(view, id)).IsNull();
+                var tap = new Avalonia.Input.Pointer(2, PointerType.Touch, true);
+                Press(tap);
+                Release(tap, start);
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(vm.CurrentAllTasksItem?.Id).IsEqualTo(id);
+                await Assert.That(FindInlineTitleEditor(view, id)).IsNull();
+                await Task.Delay(550);
+                var edit = new Avalonia.Input.Pointer(3, PointerType.Touch, true);
+                Press(edit);
+                await Assert.That(FindInlineTitleEditor(view, id)).IsNull();
+                Release(edit, start);
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(FindInlineTitleEditor(view, id)).IsNotNull();
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task AllTasks_ClickSharedChildPreservesTheClickedBranchAcrossRefresh(bool scroll)

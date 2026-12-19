@@ -175,6 +175,7 @@ namespace Unlimotion.Views
                 EnableRootTaskVirtualization();
             }
 
+            TrackTreeTouches();
             AddHandler(KeyDownEvent, MainControl_OnKeyDown, RoutingStrategies.Tunnel);
             AddHandler(GotFocusEvent, MainControl_OnGotFocus, RoutingStrategies.Tunnel);
             AddHandler(DragDrop.DropEvent, Drop);
@@ -337,6 +338,7 @@ namespace Unlimotion.Views
 
         private void MainControl_OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
         {
+            CancelTreeTouch();
             StopObservingGitStatusVisibility();
             UpdateGitStatusVisibility(false);
             DetachHotkeyHelpTopLevelHandler();
@@ -1560,6 +1562,7 @@ namespace Unlimotion.Views
             _activeTaskTree = null;
             _contextMenuTree = null;
             _contextMenuWrapper = null;
+            CancelTreeTouch();
             ClearInlineTitleEditState();
 
             if (DataContext is MainWindowViewModel vm)
@@ -2000,6 +2003,7 @@ namespace Unlimotion.Views
 
         private void InputElement_OnPointerPressed(object? sender, PointerPressedEventArgs e)
         {
+            if (e.Pointer.Type == PointerType.Touch) return;
             if (sender is not Control control)
             {
                 return;
@@ -2092,6 +2096,7 @@ namespace Unlimotion.Views
 
         private async void InputElement_OnPointerMoved(object? sender, PointerEventArgs e)
         {
+            if (e.Pointer.Type == PointerType.Touch) return;
             if (sender is not Control control ||
                 _pendingTreeDrag == null ||
                 _treeDragInProgress ||
@@ -2127,6 +2132,7 @@ namespace Unlimotion.Views
 
         private void InputElement_OnPointerReleased(object? sender, PointerReleasedEventArgs e)
         {
+            if (e.Pointer.Type == PointerType.Touch) return;
             ClearPendingTreeDrag();
         }
 
@@ -2746,6 +2752,7 @@ namespace Unlimotion.Views
 
         private void InlineTaskTitleText_OnPointerPressed(object? sender, PointerPressedEventArgs e)
         {
+            if (e.Pointer.Type == PointerType.Touch) return;
             if (e.Handled ||
                 sender is not Control control ||
                 e.KeyModifiers != KeyModifiers.None ||
