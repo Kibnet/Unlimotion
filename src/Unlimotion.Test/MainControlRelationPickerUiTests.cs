@@ -22,6 +22,79 @@ namespace Unlimotion.Test;
 public class MainControlRelationPickerUiTests
 {
     [Test]
+    [Arguments("Parents", 360)]
+    [Arguments("Containing", 1280)]
+    [Arguments("Blocking", 360)]
+    [Arguments("Blocked", 1280)]
+    public async Task RelationCandidates_DistinguishEqualTitlesByLiveStatus(string kind, int width)
+    {
+        if (await RenderedTestProcess.RunIfNeededAsync()) return;
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(EmojiTitleTestAppBuilder));
+        await session.DispatchAsync(async () =>
+        {
+            await using var fixture = new MainWindowViewModelFixture();
+            var vm = fixture.MainWindowViewModelTest;
+            await vm.Connect();
+            vm.AllTasksMode = true;
+            vm.DetailsAreOpen = true;
+            var current = TestHelpers.SetCurrentTask(vm, MainWindowViewModelFixture.BlockedTask7Id);
+            var first = await vm.taskRepository!.Add();
+            var second = await vm.taskRepository.Add();
+            const string title = "Quarterly report";
+            first.Title = second.Title = title;
+            await vm.taskRepository.Update(first);
+            second.Status = Unlimotion.Domain.TaskStatus.Completed;
+            await vm.taskRepository.Update(second);
+            var view = new MainControl { DataContext = vm };
+            var window = new Window { Width = width, Height = 880, Content = view };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var prefix = $"CurrentTask{kind}Relation";
+                var add = WaitForControl<Button>(view, prefix + "AddButton");
+                add.BringIntoView();
+                await ClickControlAsync(window, add);
+                var input = WaitForControl<TextBox>(view, prefix + "AddInput");
+                input.Text = title;
+                var list = WaitForControl<ListBox>(view, prefix + "Suggestions");
+                await Assert.That(WaitFor(() => list.ItemCount == 2)).IsTrue();
+                list.BringIntoView();
+                Dispatcher.UIThread.RunJobs();
+                if (Environment.GetEnvironmentVariable("UNLIMOTION_TEST_CAPTURE_FRAMES") == "1" &&
+                    Environment.GetEnvironmentVariable("UNLIMOTION_TEST_TRACE_DIRECTORY") is { } dir)
+                {
+                    System.IO.Directory.CreateDirectory(dir);
+                    using var frame = window.CaptureRenderedFrame();
+                    frame!.Save(System.IO.Path.Combine(dir, $"relation-{kind}.png"));
+                }
+
+                TextBlock Status(TaskItemViewModel task) => list.GetVisualDescendants().OfType<TextBlock>()
+                    .Single(t => AutomationProperties.GetAutomationId(t) == "RelationCandidateStatus" &&
+                        t.DataContext is TaskRelationCandidateViewModel c && c.Task.Id == task.Id);
+                var a = Status(first);
+                var b = Status(second);
+                await Assert.That(a.IsEffectivelyVisible && b.IsEffectivelyVisible).IsTrue();
+                await Assert.That(a.Text).IsEqualTo(first.StatusTitle);
+                await Assert.That(b.Text).IsEqualTo(second.StatusTitle);
+                await Assert.That(a.Text != b.Text).IsTrue();
+                await Assert.That(b.Bounds.Width > 0 && b.Bounds.Height > 0).IsTrue();
+                await Assert.That(b.TranslatePoint(new Point(b.Bounds.Width, 0), list)!.Value.X)
+                    .IsLessThanOrEqualTo(list.Bounds.Width + 1);
+                await ClickControlAsync(window, b);
+                await Assert.That(vm.CurrentRelationEditor.SelectedCandidate?.Task.Id).IsEqualTo(second.Id);
+                await Assert.That(vm.CurrentRelationEditor.IsOpen).IsTrue();
+                await Assert.That(second.Status).IsEqualTo(Unlimotion.Domain.TaskStatus.Completed);
+                await Assert.That(current.Parents.Concat(current.Contains).Concat(current.Blocks)
+                    .Concat(current.BlockedBy).Contains(second.Id)).IsFalse();
+                first.Status = Unlimotion.Domain.TaskStatus.InProgress;
+                await Assert.That(WaitFor(() => a.Text == first.StatusTitle && a.Text != b.Text)).IsTrue();
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Test]
     [Arguments(MainWindowViewModelFixture.BlockedTask7Id, "CurrentTaskParentsRelationAddButton", "CurrentTaskParentsRelationAddInput")]
     [Arguments(MainWindowViewModelFixture.BlockedTask7Id, "CurrentTaskBlockingRelationAddButton", "CurrentTaskBlockingRelationAddInput")]
     [Arguments(MainWindowViewModelFixture.RootTask1Id, "CurrentTaskContainingRelationAddButton", "CurrentTaskContainingRelationAddInput")]
