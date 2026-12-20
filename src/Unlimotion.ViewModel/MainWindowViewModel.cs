@@ -53,6 +53,7 @@ namespace Unlimotion.ViewModel
         internal bool UseProvisionalStartupProjection { get; set; }
         internal bool CompactStartupRootProjection { get; set; }
         internal bool DeferInitialRootBinding { get; set; } = OperatingSystem.IsAndroid();
+        internal IScheduler? CompactSearchScheduler { get; set; }
         internal IScheduler? EmojiSearchRefreshScheduler { get; set; }
         internal IScheduler? RootUiDeliveryScheduler { get; set; }
         internal IScheduler? RootSelectionRestoreScheduler { get; set; }
@@ -1140,9 +1141,22 @@ namespace Unlimotion.ViewModel
             var searchInput = this.WhenAnyValue(vm => vm.Search.SearchText, vm => vm.Search.IsFuzzySearch)
                 .DistinctUntilChanged();
 
+            // A replacement can briefly clear the editor or match almost every ID
+            // on its first character. Let the editor render and coalesce those changes.
+            static TimeSpan CompactSearchDelay(string? text) => TimeSpan.FromMilliseconds(text?.Length switch
+            {
+                null or 0 => 80,
+                1 => 350,
+                _ => 150
+            });
+
+            // Android's compact tree applies text and root mode together. A clear must
+            // cancel pending text on the same stream, including when it restores the initial query.
+            var searchScheduler = CompactSearchScheduler ?? RxSchedulers.MainThreadScheduler;
             var searchQueries = searchInput
-                .Publish(shared => shared.Take(1).Concat(
-                    shared.Throttle(TimeSpan.FromMilliseconds(SearchDefinition.DefaultThrottleMs), RxSchedulers.MainThreadScheduler)))
+                .Publish(shared => shared.Take(1).Concat(CompactStartupRootProjection
+                    ? shared.Throttle(query => Observable.Timer(CompactSearchDelay(query.Item1), searchScheduler))
+                    : shared.Throttle(TimeSpan.FromMilliseconds(SearchDefinition.DefaultThrottleMs), searchScheduler)))
                 .Select(searchText =>
                 {
                     var matches = SearchDefinition.CreateMatcher(searchText.Item1, searchText.Item2);

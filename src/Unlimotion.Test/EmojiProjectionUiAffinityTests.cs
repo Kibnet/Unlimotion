@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using Avalonia.Headless;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using DynamicData;
 using DynamicData.Binding;
 using TUnit.Assertions.Exceptions;
@@ -327,6 +328,63 @@ public class EmojiProjectionUiAffinityTests
             source.OnNext(2);
             scheduler.RunAll();
             await Assert.That(delivered.Count).IsEqualTo(0);
+        }, CancellationToken.None);
+    }
+
+    [Test]
+    public async Task CompactRoots_SearchEditor_AppliesLatestQueryAndCancelsPendingInputOnClear()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            await using var fixture = new MainWindowViewModelFixture();
+            var vm = fixture.MainWindowViewModelTest;
+            vm.CompactStartupRootProjection = true;
+            var clock = new HistoricalScheduler();
+            vm.CompactSearchScheduler = clock;
+            await vm.Connect();
+            var view = new MainControl { DataContext = vm };
+            var window = new Window { Content = view, Width = 900, Height = 600 };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var tree = view.FindControl<TreeView>("AllTasksTree")!;
+                var editor = view.GetVisualDescendants().OfType<TextBox>()
+                    .Single(box => box.Name == "SearchEditor" && box.IsEffectivelyVisible);
+                string[] VisibleIds() => tree.Items.OfType<TaskWrapperViewModel>().Select(row => row.Id).ToArray();
+                var roots = VisibleIds();
+                await Assert.That(roots.Length).IsGreaterThan(1);
+
+                editor.Text = MainWindowViewModelFixture.SubTask41Id;
+                clock.AdvanceBy(TimeSpan.FromMilliseconds(100));
+                editor.Text = MainWindowViewModelFixture.SubTask22Id;
+                clock.AdvanceBy(TimeSpan.FromMilliseconds(149));
+                await Assert.That(VisibleIds().SequenceEqual(roots)).IsTrue();
+                clock.AdvanceBy(TimeSpan.FromMilliseconds(1));
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(VisibleIds().Single()).IsEqualTo(MainWindowViewModelFixture.SubTask22Id);
+
+                // Replacing a selection must not restore the full tree between keystrokes.
+                editor.Text = string.Empty;
+                clock.AdvanceBy(TimeSpan.FromMilliseconds(40));
+                editor.Text = "2";
+                clock.AdvanceBy(TimeSpan.FromMilliseconds(200));
+                await Assert.That(VisibleIds().Single()).IsEqualTo(MainWindowViewModelFixture.SubTask22Id);
+                editor.Text = MainWindowViewModelFixture.SubTask41Id;
+                clock.AdvanceBy(TimeSpan.FromMilliseconds(50));
+                editor.Text = string.Empty;
+                clock.AdvanceBy(TimeSpan.FromMilliseconds(80));
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(VisibleIds().SequenceEqual(roots)).IsTrue();
+                clock.AdvanceBy(TimeSpan.FromSeconds(1));
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(VisibleIds().SequenceEqual(roots)).IsTrue();
+            }
+            finally
+            {
+                window.Close();
+            }
         }, CancellationToken.None);
     }
 
