@@ -131,6 +131,14 @@
   <data name="DateFilterToday" xml:space="preserve"><value>Сегодня</value></data>
   <data name="DateFilterWeek" xml:space="preserve"><value>Неделя</value></data>
   <data name="DateFilterYear" xml:space="preserve"><value>Год</value></data>
+  <data name="DescriptionPreview" xml:space="preserve"><value>Просмотр</value></data>
+  <data name="DescriptionEdit" xml:space="preserve"><value>Редактировать</value></data>
+  <data name="DescriptionOpen" xml:space="preserve"><value>Открыть</value></data>
+  <data name="DescriptionCopy" xml:space="preserve"><value>Копировать</value></data>
+  <data name="DescriptionEmpty" xml:space="preserve"><value>Описание пустое.</value></data>
+  <data name="DescriptionTooLarge" xml:space="preserve"><value>Просмотр недоступен. Полный текст доступен в редакторе.</value></data>
+  <data name="DescriptionWindowsOnly" xml:space="preserve"><value>Скопируйте путь и откройте его на компьютере с Windows.</value></data>
+  <data name="DescriptionOpenError" xml:space="preserve"><value>Не удалось открыть ссылку. Проверьте адрес, тип файла и приложение по умолчанию.</value></data>
   <data name="Description" xml:space="preserve"><value>Описание</value></data>
   <data name="DialogNo" xml:space="preserve"><value>Нет</value></data>
   <data name="DialogYes" xml:space="preserve"><value>Да</value></data>

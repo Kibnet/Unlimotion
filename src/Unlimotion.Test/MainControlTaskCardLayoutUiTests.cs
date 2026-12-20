@@ -86,6 +86,150 @@ public class MainControlTaskCardLayoutUiTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    public async Task DescriptionMarkdown_RealCardOpensOnlyConfirmedTargetsAndPreservesSource(bool compact)
+    {
+        if (await RenderedTestProcess.RunIfNeededAsync()) return;
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(EmojiTitleTestAppBuilder));
+        await session.DispatchAsync(async () =>
+        {
+            ResetTaskCardLayoutSharedState();
+            await using var fixture = new MainWindowViewModelFixture();
+            var folder = Directory.CreateTempSubdirectory("Отчёты за год ");
+            var file = Path.Combine(folder.FullName, "План работ.txt");
+            await File.WriteAllTextAsync(file, "fixture");
+            var (view, window) = await CreateArrangedMainControlAsync(fixture, compact ? 360 : 1280, 1000);
+            try
+            {
+                var vm = fixture.MainWindowViewModelTest;
+                var task = vm.CurrentTaskItem!;
+                window.RequestedThemeVariant = compact ? ThemeVariant.Dark : ThemeVariant.Light;
+                var editor = FindControlByAutomationId<TextBox>(view, "CurrentTaskDescriptionTextBox");
+                var preview = FindControlByAutomationId<DescriptionPreview>(view, "DescriptionPreview");
+                var launcher = new RecordingDescriptionLauncher();
+                preview.LauncherOverride = launcher;
+                var mode = FindControlByAutomationId<ToggleButton>(preview, "DescriptionMode");
+                var open = FindControlByAutomationId<Button>(preview, "DescriptionOpen");
+                const string web = "https://example.org/report";
+                const string note = "obsidian://open?vault=demo&file=Folder%2FNote";
+                var path = OperatingSystem.IsWindows() ? file : @"C:\Документы\План работ.txt";
+                var directory = OperatingSystem.IsWindows() ? folder.FullName : @"C:\Документы";
+                var raw = $"# План на неделю\n\n**Материалы** для команды\n\n- [Сайт]({web})\n- [Заметка]({note})\n" +
+                    $"- [План работ](<{path}>)\n- [Папка](<{directory}>)\n\n" +
+                    $"{web}\n\n{note}\n\n\"{path}\"\n\n\"{directory}\"\n\n" +
+                    "`https://hidden.example`\n\n![image](https://img.example)\n\n[bad](javascript:alert)\n\n" +
+                    "> Завершить в пятницу\n";
+                editor.Text = raw;
+                RunLayoutJobs();
+                await Assert.That(await TestHelpers.WaitUntilAsync(() =>
+                {
+                    RunLayoutJobs();
+                    return TestHelpers.GetStorageTaskItem(fixture.DefaultTasksFolderPath, task.Id)?.Description == raw;
+                }, TimeSpan.FromSeconds(10))).IsTrue();
+                mode.IsChecked = true;
+                RunLayoutJobs();
+                var links = preview.GetVisualDescendants().OfType<Button>().Where(b =>
+                    AutomationProperties.GetAutomationId(b) == "DescriptionLink").ToList();
+                SaveEmojiTitleFrame(window, $"markdown-{compact}");
+                await Assert.That(links.Count).IsEqualTo(8);
+                await Assert.That(editor.IsVisible).IsFalse();
+                await Assert.That(launcher.Requests.Count).IsEqualTo(0);
+                await Assert.That(task.Description).IsEqualTo(raw);
+                var expected = new[] { web, note, path, directory };
+                for (var index = 0; index < links.Count; index++)
+                {
+                    var link = links[index];
+                    link.BringIntoView();
+                    RunLayoutJobs();
+                    var before = launcher.Requests.Count;
+                    await Assert.That(ToolTip.GetTip(link)?.ToString()).IsEqualTo(expected[index % 4]);
+                    link.Focus(NavigationMethod.Tab);
+                    window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    RunLayoutJobs();
+                    await Assert.That(open.IsEffectivelyVisible).IsTrue();
+                    await Assert.That(launcher.Requests.Count).IsEqualTo(before);
+                    if (index == 1) SaveEmojiTitleFrame(window, $"markdown-confirm-{compact}");
+                    if (index % 4 >= 2 && !OperatingSystem.IsWindows())
+                    {
+                        await Assert.That(open.IsEnabled).IsFalse();
+                        continue;
+                    }
+                    open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Assert.That(await TestHelpers.WaitUntilAsync(() =>
+                    {
+                        RunLayoutJobs();
+                        return launcher.Requests.Count == before + 1;
+                    }, TimeSpan.FromSeconds(4))).IsTrue();
+                    await Assert.That(launcher.Requests.Last()).IsEqualTo(expected[index % 4]);
+                }
+
+                var requests = launcher.Requests.Count;
+                links[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                vm.Settings.IsTaskSpaceSwitching = true;
+                RunLayoutJobs();
+                vm.Settings.IsTaskSpaceSwitching = false;
+                RunLayoutJobs();
+                await Assert.That(open.IsEffectivelyVisible).IsFalse();
+                open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Assert.That(launcher.Requests.Count).IsEqualTo(requests);
+
+                launcher.Accept = false;
+                links[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                RunLayoutJobs();
+                await Assert.That(string.IsNullOrEmpty(FindControlByAutomationId<TextBlock>(preview, "DescriptionFeedback").Text)).IsFalse();
+                mode.IsChecked = false;
+                RunLayoutJobs();
+                await Assert.That(editor.Text).IsEqualTo(raw);
+                editor.Text += "Ещё текст";
+                mode.IsChecked = true;
+                RunLayoutJobs();
+                mode.IsChecked = false;
+                await Assert.That(editor.Text).IsEqualTo(raw + "Ещё текст");
+                editor.Text = "C:\\one.txt затем D:\\two.txt\n\n" + new string('я', 12000) + "\n\n" + web;
+                mode.IsChecked = true;
+                RunLayoutJobs();
+                var longLinks = preview.GetVisualDescendants().OfType<Button>().Where(b =>
+                    AutomationProperties.GetAutomationId(b) == "DescriptionLink").ToList();
+                await Assert.That(longLinks.Count).IsEqualTo(3);
+                await Assert.That(ToolTip.GetTip(longLinks[0])?.ToString()).IsEqualTo(@"C:\one.txt");
+                await Assert.That(ToolTip.GetTip(longLinks[1])?.ToString()).IsEqualTo(@"D:\two.txt");
+                var scroll = FindControlByAutomationId<ScrollViewer>(view, "CurrentTaskDetailsScrollViewer");
+                AssertNoHorizontalOverflow(scroll, FindControlByAutomationId<Control>(view, "CurrentTaskCard"));
+                longLinks.Last().BringIntoView();
+                RunLayoutJobs();
+                longLinks.Last().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                RunLayoutJobs();
+                await Assert.That(open.IsFocused).IsTrue();
+                var y = open.TranslatePoint(default, scroll)!.Value.Y;
+                await Assert.That(y >= 0 && y + open.Bounds.Height <= scroll.Bounds.Height + 1).IsTrue();
+                vm.DetailsAreOpen = false;
+                RunLayoutJobs();
+                vm.DetailsAreOpen = true;
+                RunLayoutJobs();
+                await Assert.That(open.IsEffectivelyVisible).IsFalse();
+                longLinks.Last().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Assert.That(open.IsEffectivelyVisible).IsTrue();
+                requests = launcher.Requests.Count;
+                vm.TryOpenTaskById(MainWindowViewModelFixture.RootTask1Id);
+                RunLayoutJobs();
+                open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Assert.That(launcher.Requests.Count).IsEqualTo(requests);
+                await Assert.That(editor.IsVisible).IsTrue();
+                await Assert.That(open.IsEffectivelyVisible).IsFalse();
+            }
+            finally
+            {
+                CloseWindow(window);
+                File.Delete(file);
+                folder.Delete();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task QuickCreate_WritesOneNamedTaskAndKeepsChosenParent(bool asChild)
     {
         await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));

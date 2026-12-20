@@ -170,6 +170,7 @@ namespace Unlimotion.Views
         {
             TaskHistory = new TaskHistoryPaneViewModel(new GitTaskHistoryProvider());
             InitializeComponent();
+            MarkdownPreview.AttachEditor(DescriptionEditor);
             if (OperatingSystem.IsAndroid())
             {
                 EnableRootTaskVirtualization();
