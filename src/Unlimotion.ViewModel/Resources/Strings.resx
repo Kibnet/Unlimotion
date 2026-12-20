@@ -131,6 +131,14 @@
   <data name="DateFilterToday" xml:space="preserve"><value>Today</value></data>
   <data name="DateFilterWeek" xml:space="preserve"><value>Week</value></data>
   <data name="DateFilterYear" xml:space="preserve"><value>Year</value></data>
+  <data name="DescriptionPreview" xml:space="preserve"><value>Preview</value></data>
+  <data name="DescriptionEdit" xml:space="preserve"><value>Edit</value></data>
+  <data name="DescriptionOpen" xml:space="preserve"><value>Open</value></data>
+  <data name="DescriptionCopy" xml:space="preserve"><value>Copy</value></data>
+  <data name="DescriptionEmpty" xml:space="preserve"><value>The description is empty.</value></data>
+  <data name="DescriptionTooLarge" xml:space="preserve"><value>Preview unavailable. Edit to see the full text.</value></data>
+  <data name="DescriptionWindowsOnly" xml:space="preserve"><value>Copy the path and open it on Windows.</value></data>
+  <data name="DescriptionOpenError" xml:space="preserve"><value>Unable to open the link. Check the address, file type and default app.</value></data>
   <data name="Description" xml:space="preserve"><value>Description</value></data>
   <data name="DialogNo" xml:space="preserve"><value>No</value></data>
   <data name="DialogYes" xml:space="preserve"><value>Yes</value></data>

@@ -2218,7 +2218,18 @@
                                             AutomationProperties.IsControlElementOverride="True"
                                             AutomationProperties.AutomationId="CurrentTaskDescriptionSection">
                                         <StackPanel Classes="TaskCardSectionContent">
-                                            <TextBox Text="{Binding Description}"
+                                            <views:DescriptionPreview x:Name="MarkdownPreview"
+                                                                      Source="{Binding Description, Mode=OneWay}"
+                                                                      AutomationProperties.AutomationId="DescriptionPreview">
+                                                <views:DescriptionPreview.Blocked>
+                                                    <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                                                        <Binding Path="MainWindow.Settings.IsSourceMutationBlocked"/>
+                                                        <Binding Path="!MainWindow.DetailsAreOpen"/>
+                                                        <Binding Path="IsMissingFromStorage"/>
+                                                    </MultiBinding>
+                                                </views:DescriptionPreview.Blocked>
+                                            </views:DescriptionPreview>
+                                            <TextBox x:Name="DescriptionEditor" Text="{Binding Description}"
                                                      IsReadOnly="{Binding MainWindow.IsShowingProvisionalTasks, FallbackValue=False, TargetNullValue=False}"
                                                      AutomationProperties.AutomationId="CurrentTaskDescriptionTextBox"
                                                      Classes="TaskDescriptionEditor"
