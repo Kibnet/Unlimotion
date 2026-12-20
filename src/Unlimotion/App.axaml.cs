@@ -788,80 +788,7 @@ public partial class App : Application
             }
         });
 
-        settings.ResolveConflictUseCurrentCommand = ReactiveCommand.CreateFromTask<BackupConflictFile?>(conflict =>
-            ResolveBackupConflictAsync(settings, conflict, BackupConflictResolution.UseCurrent));
-
-        settings.ResolveConflictUseIncomingCommand = ReactiveCommand.CreateFromTask<BackupConflictFile?>(conflict =>
-            ResolveBackupConflictAsync(settings, conflict, BackupConflictResolution.UseIncoming));
-
-        settings.ResolveConflictUseFieldSelectionCommand = ReactiveCommand.CreateFromTask<BackupConflictFile?>(conflict =>
-            ResolveBackupConflictFieldsAsync(settings, conflict));
-
-        settings.RefreshBackupConflictsCommand = ReactiveCommand.Create(() =>
-        {
-            settings.ReloadGitMetadata();
-            if (settings.IsConflictResolutionMode)
-            {
-                EnterConflictResolutionMode(settings);
-            }
-        });
-
-        settings.OpenConflictResolutionWindowCommand = ReactiveCommand.Create(() =>
-        {
-            settings.ReloadGitMetadata();
-            if (settings.IsConflictResolutionMode)
-            {
-                EnterConflictResolutionMode(settings);
-            }
-        });
-
-        settings.CommitConflictResolutionCommand = ReactiveCommand.CreateFromTask(async () =>
-        {
-            settings.SetBackupConnectionState(BackupStatusState.Syncing, L10n.Get("CommittingConflictResolution"));
-            try
-            {
-                await RunBackupOperationAsync("CommitGitConflictResolution", () =>
-                {
-                    _backupService?.CommitResolvedConflicts(L10n.Get("ResolveSyncConflictsCommitMessage"));
-                });
-
-                settings.ReloadGitMetadata();
-                if (settings.IsConflictResolutionMode)
-                {
-                    settings.SetBackupConnectionState(BackupStatusState.ConflictResolution);
-                    return;
-                }
-
-                settings.CompleteConflictResolution();
-                CloseConflictResolutionDialog();
-                await ReloadCurrentTaskStorageAsync(settings);
-                settings.ReloadGitMetadata();
-                if (settings.IsConflictResolutionMode)
-                {
-                    EnterConflictResolutionMode(settings);
-                    return;
-                }
-
-                settings.CompleteConflictResolution();
-                settings.SetBackupConnectionState(BackupStatusState.Connected, L10n.Get("ConflictResolutionComplete"));
-                ResumeBackupScheduler(settings);
-                ShowBackupSuccessToast(settings, L10n.Get("ConflictResolutionComplete"));
-            }
-            catch (Exception ex)
-            {
-                settings.ReloadGitMetadata();
-                if (settings.IsConflictResolutionMode)
-                {
-                    settings.SetBackupConnectionState(BackupStatusState.ConflictResolution);
-                    return;
-                }
-
-                settings.SetBackupConnectionState(
-                    BackupStatusState.Error,
-                    L10n.Format("CommitConflictResolutionErrorStatus", ex.Message));
-                _notificationManager?.ErrorToast(L10n.Format("CommitConflictResolutionErrorToast", ex.Message));
-            }
-        });
+        ConfigureConflictCommands(settings);
 
         settings.RefreshSshKeysCommand = ReactiveCommand.Create(() =>
         {
@@ -971,6 +898,99 @@ public partial class App : Application
     {
         using var ownership = _mainWindowViewModel?.BeginSettingsPicker();
         return await _dialogs!.ShowOpenFolderDialogAsync(title, directory);
+    }
+
+    internal void ConfigureConflictCommands(SettingsViewModel settings)
+    {
+        settings.ResolveConflictUseCurrentCommand = ReactiveCommand.CreateFromTask<BackupConflictFile?>(conflict =>
+            ResolveBackupConflictAsync(settings, conflict, BackupConflictResolution.UseCurrent));
+
+        settings.ResolveConflictUseIncomingCommand = ReactiveCommand.CreateFromTask<BackupConflictFile?>(conflict =>
+            ResolveBackupConflictAsync(settings, conflict, BackupConflictResolution.UseIncoming));
+
+        settings.ResolveConflictUseFieldSelectionCommand = ReactiveCommand.CreateFromTask<BackupConflictFile?>(conflict =>
+            ResolveBackupConflictFieldsAsync(settings, conflict));
+
+        settings.RefreshBackupConflictsCommand = ReactiveCommand.Create(() =>
+        {
+            settings.ReloadGitMetadata();
+            if (settings.IsConflictResolutionMode)
+            {
+                EnterConflictResolutionMode(settings);
+            }
+        });
+
+        settings.OpenObservedConflicts = status =>
+        {
+            if (_isConflictResolutionDialogOpen) return;
+            if (status.IsInProgress || status.Conflicts.Count > 0)
+            {
+                settings.ApplyBackupConflictStatus(status);
+                EnterConflictResolutionMode(settings);
+            }
+            else if (settings.IsConflictResolutionMode)
+            {
+                settings.CompleteConflictResolution();
+                ResumeBackupScheduler(settings);
+            }
+        };
+
+        settings.OpenConflictResolutionWindowCommand = ReactiveCommand.Create(() =>
+        {
+            settings.ReloadGitMetadata();
+            if (settings.IsConflictResolutionMode)
+            {
+                EnterConflictResolutionMode(settings);
+            }
+        });
+
+        settings.CommitConflictResolutionCommand = ReactiveCommand.CreateFromTask(async () =>
+        {
+            settings.SetBackupConnectionState(BackupStatusState.Syncing, L10n.Get("CommittingConflictResolution"));
+            try
+            {
+                await RunBackupOperationAsync("CommitGitConflictResolution", () =>
+                {
+                    _backupService?.CommitResolvedConflicts(L10n.Get("ResolveSyncConflictsCommitMessage"));
+                });
+
+                settings.ReloadGitMetadata();
+                if (settings.IsConflictResolutionMode)
+                {
+                    settings.SetBackupConnectionState(BackupStatusState.ConflictResolution);
+                    return;
+                }
+
+                settings.CompleteConflictResolution();
+                CloseConflictResolutionDialog();
+                await ReloadCurrentTaskStorageAsync(settings);
+                settings.ReloadGitMetadata();
+                if (settings.IsConflictResolutionMode)
+                {
+                    EnterConflictResolutionMode(settings);
+                    return;
+                }
+
+                settings.CompleteConflictResolution();
+                settings.SetBackupConnectionState(BackupStatusState.Connected, L10n.Get("ConflictResolutionComplete"));
+                ResumeBackupScheduler(settings);
+                ShowBackupSuccessToast(settings, L10n.Get("ConflictResolutionComplete"));
+            }
+            catch (Exception ex)
+            {
+                settings.ReloadGitMetadata();
+                if (settings.IsConflictResolutionMode)
+                {
+                    settings.SetBackupConnectionState(BackupStatusState.ConflictResolution);
+                    return;
+                }
+
+                settings.SetBackupConnectionState(
+                    BackupStatusState.Error,
+                    L10n.Format("CommitConflictResolutionErrorStatus", ex.Message));
+                _notificationManager?.ErrorToast(L10n.Format("CommitConflictResolutionErrorToast", ex.Message));
+            }
+        });
     }
 
     private void EnterConflictResolutionMode(SettingsViewModel settings)

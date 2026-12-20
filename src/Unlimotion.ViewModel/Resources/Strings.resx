@@ -693,6 +693,10 @@ ID: {1}</value></data>
   <data name="GitIndicatorOperationError" xml:space="preserve"><value>The last Git operation failed</value></data>
   <data name="GitIndicatorPreviousError" xml:space="preserve"><value>A previous Git operation failed</value></data>
   <data name="GitIndicatorLocalRefs" xml:space="preserve"><value>Commit counts use local refs; no fetch</value></data>
+  <data name="GitIndicatorResolve" xml:space="preserve"><value>Resolve conflicts</value></data>
+  <data name="GitIndicatorFinishMerge" xml:space="preserve"><value>Finish merge</value></data>
+  <data name="GitIndicatorChecking" xml:space="preserve"><value>Checking conflicts…</value></data>
+  <data name="GitIndicatorConflictGone" xml:space="preserve"><value>Conflicts have already been resolved.</value></data>
   <data name="GitIndicatorSettings" xml:space="preserve"><value>Open Git settings</value></data>
   <data name="GitIndicatorDisabled" xml:space="preserve"><value>Git synchronization is disabled</value></data>
   <data name="GitIndicatorServer" xml:space="preserve"><value>Git synchronization does not apply to a server space</value></data>

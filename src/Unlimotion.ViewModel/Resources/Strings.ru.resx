@@ -693,6 +693,10 @@ ID: {1}</value></data>
   <data name="GitIndicatorOperationError" xml:space="preserve"><value>Последняя операция Git завершилась ошибкой</value></data>
   <data name="GitIndicatorPreviousError" xml:space="preserve"><value>Предыдущая операция Git завершилась ошибкой</value></data>
   <data name="GitIndicatorLocalRefs" xml:space="preserve"><value>Счётчики commits по локальным refs; без fetch</value></data>
+  <data name="GitIndicatorResolve" xml:space="preserve"><value>Разрешить конфликты</value></data>
+  <data name="GitIndicatorFinishMerge" xml:space="preserve"><value>Завершить слияние</value></data>
+  <data name="GitIndicatorChecking" xml:space="preserve"><value>Проверяем конфликты…</value></data>
+  <data name="GitIndicatorConflictGone" xml:space="preserve"><value>Конфликты уже устранены.</value></data>
   <data name="GitIndicatorSettings" xml:space="preserve"><value>Открыть настройки Git</value></data>
   <data name="GitIndicatorDisabled" xml:space="preserve"><value>Git-синхронизация отключена</value></data>
   <data name="GitIndicatorServer" xml:space="preserve"><value>Git-синхронизация не применяется к серверному пространству</value></data>

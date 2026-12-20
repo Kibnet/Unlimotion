@@ -293,8 +293,11 @@ namespace Unlimotion.Views
             if (sender is Button button) button.Flyout?.ShowAt(button);
         }
 
+        private void GitStatusDetails_OnOpened(object? sender, EventArgs e) => _boundGitStatus?.OpenDetails();
+
         private void GitStatusDetails_OnClosed(object? sender, EventArgs e)
         {
+            _boundGitStatus?.CloseDetails();
             var indicator = this.FindControl<Button>("GitStatusIndicator");
             if (_transferringGitStatus || _boundGitStatus?.IsIndicatorVisible != true)
             {
@@ -313,6 +316,18 @@ namespace Unlimotion.Views
                 if (this.FindControl<Button>("GitStatusIndicator")?.IsFocused == true)
                     TopLevel.GetTopLevel(this)?.FocusManager?.Focus(null);
             }
+        }
+
+        private async void GitStatusConflicts_OnClick(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not MainWindowViewModel vm || vm.Settings.OpenObservedConflicts == null ||
+                this.FindControl<Button>("GitStatusIndicator")?.Flyout is not { IsOpen: true } flyout) return;
+            var status = vm.GitStatus;
+            var conflicts = await status.CheckConflictsAsync(vm.Settings, GitWorktreeObserver.ReadConflictsAsync);
+            if (conflicts == null || !flyout.IsOpen || !ReferenceEquals(vm, DataContext) ||
+                !ReferenceEquals(status, _boundGitStatus)) return;
+            if (conflicts.IsInProgress || conflicts.Conflicts.Count > 0) flyout.Hide();
+            vm.Settings.OpenObservedConflicts(conflicts);
         }
 
         private void GitStatusSettings_OnClick(object? sender, RoutedEventArgs e)
