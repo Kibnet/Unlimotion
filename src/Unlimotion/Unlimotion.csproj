@@ -79,6 +79,8 @@
 		<PackageReference Include="LibGit2Sharp" />
 		<PackageReference Include="Quartz" />
 		<PackageReference Include="ServiceStack.Client" />
+		<!-- Keep the client stack patched above the minimum used by SignalR.EasyUse.Client. -->
+		<PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
 		<PackageReference Include="SignalR.EasyUse.Client" />
 	</ItemGroup>
 	<ItemGroup>
