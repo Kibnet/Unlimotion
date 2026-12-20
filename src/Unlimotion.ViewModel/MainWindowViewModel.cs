@@ -1141,14 +1141,21 @@ namespace Unlimotion.ViewModel
             var searchInput = this.WhenAnyValue(vm => vm.Search.SearchText, vm => vm.Search.IsFuzzySearch)
                 .DistinctUntilChanged();
 
+            // A replacement can briefly clear the editor or match almost every ID
+            // on its first character. Let the editor render and coalesce those changes.
+            static TimeSpan CompactSearchDelay(string? text) => TimeSpan.FromMilliseconds(text?.Length switch
+            {
+                null or 0 => 80,
+                1 => 350,
+                _ => 150
+            });
+
             // Android's compact tree applies text and root mode together. A clear must
             // cancel pending text on the same stream, including when it restores the initial query.
             var searchScheduler = CompactSearchScheduler ?? RxSchedulers.MainThreadScheduler;
             var searchQueries = searchInput
                 .Publish(shared => shared.Take(1).Concat(CompactStartupRootProjection
-                    ? shared.Throttle(query => Observable.Timer(
-                        string.IsNullOrEmpty(query.Item1) ? TimeSpan.Zero : TimeSpan.FromMilliseconds(150),
-                        searchScheduler))
+                    ? shared.Throttle(query => Observable.Timer(CompactSearchDelay(query.Item1), searchScheduler))
                     : shared.Throttle(TimeSpan.FromMilliseconds(SearchDefinition.DefaultThrottleMs), searchScheduler)))
                 .Select(searchText =>
                 {

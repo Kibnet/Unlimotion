@@ -365,10 +365,16 @@ public class EmojiProjectionUiAffinityTests
                 Dispatcher.UIThread.RunJobs();
                 await Assert.That(VisibleIds().Single()).IsEqualTo(MainWindowViewModelFixture.SubTask22Id);
 
+                // Replacing a selection must not restore the full tree between keystrokes.
+                editor.Text = string.Empty;
+                clock.AdvanceBy(TimeSpan.FromMilliseconds(40));
+                editor.Text = "2";
+                clock.AdvanceBy(TimeSpan.FromMilliseconds(200));
+                await Assert.That(VisibleIds().Single()).IsEqualTo(MainWindowViewModelFixture.SubTask22Id);
                 editor.Text = MainWindowViewModelFixture.SubTask41Id;
                 clock.AdvanceBy(TimeSpan.FromMilliseconds(50));
                 editor.Text = string.Empty;
-                clock.AdvanceBy(TimeSpan.FromTicks(1));
+                clock.AdvanceBy(TimeSpan.FromMilliseconds(80));
                 Dispatcher.UIThread.RunJobs();
                 await Assert.That(VisibleIds().SequenceEqual(roots)).IsTrue();
                 clock.AdvanceBy(TimeSpan.FromSeconds(1));
