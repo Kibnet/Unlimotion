@@ -902,13 +902,27 @@
                         <TextBlock Text="{Binding GitStatus.StaleGlyph}" FontSize="16" VerticalAlignment="Center"/>
                     </StackPanel>
                     <Button.Flyout>
-                        <Flyout Placement="BottomEdgeAlignedRight" Closed="GitStatusDetails_OnClosed">
+                        <Flyout Placement="BottomEdgeAlignedRight" Opened="GitStatusDetails_OnOpened" Closed="GitStatusDetails_OnClosed">
                             <StackPanel MaxWidth="340" Spacing="12"
                                         AutomationProperties.AutomationId="GitStatusDetails"
                                         DataContext="{Binding #mainControl.DataContext}">
                                 <TextBlock Text="{Binding GitStatus.Details}" TextWrapping="Wrap"
                                            AutomationProperties.AutomationId="GitStatusDetailsText"/>
-                                <Button Content="{Binding GitStatus.SettingsLabel}" Click="GitStatusSettings_OnClick"
+                                <TextBlock Text="{Binding GitStatus.ConflictNotice}" TextWrapping="Wrap"
+                                           IsVisible="{Binding GitStatus.HasConflictNotice, FallbackValue=False}"
+                                           AutomationProperties.AutomationId="GitStatusConflictNotice"/>
+                                <Button Content="{Binding GitStatus.ConflictActionLabel}" MinHeight="44" VerticalContentAlignment="Center"
+                                        IsVisible="{Binding GitStatus.HasConflictAction, FallbackValue=False}"
+                                        Click="GitStatusConflicts_OnClick"
+                                        AutomationProperties.AutomationId="GitStatusOpenConflicts">
+                                    <Button.IsEnabled>
+                                        <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                            <Binding Path="GitStatus.CanCheckConflicts" FallbackValue="False"/>
+                                            <Binding Path="Settings.CanEditSourceSettings" FallbackValue="False"/>
+                                        </MultiBinding>
+                                    </Button.IsEnabled>
+                                </Button>
+                                <Button Content="{Binding GitStatus.SettingsLabel}" MinHeight="44" VerticalContentAlignment="Center" Click="GitStatusSettings_OnClick"
                                         AutomationProperties.AutomationId="GitStatusSettingsButton"/>
                             </StackPanel>
                         </Flyout>

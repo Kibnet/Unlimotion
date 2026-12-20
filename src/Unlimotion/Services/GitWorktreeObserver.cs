@@ -12,6 +12,14 @@ public sealed class GitWorktreeObserver : IGitWorktreeObserver
     public Task<GitWorktreeObservation> ObserveAsync(GitObservationRequest request, CancellationToken cancellationToken) =>
         Task.Run(() => Read(request, cancellationToken), cancellationToken);
 
+    internal static Task<BackupConflictStatus> ReadConflictsAsync(string path) => Task.Run(() =>
+    {
+        if (!Monitor.TryEnter(BackupViaGitService.GitLock, TimeSpan.FromSeconds(2)))
+            throw new TimeoutException();
+        try { return BackupViaGitService.ReadConflictStatus(path); }
+        finally { Monitor.Exit(BackupViaGitService.GitLock); }
+    });
+
     private static GitWorktreeObservation Read(GitObservationRequest request, CancellationToken cancellationToken)
     {
         if (!request.Applicable) return new(request, DateTimeOffset.UtcNow, GitObservationKind.NotApplicable);
@@ -41,7 +49,10 @@ public sealed class GitWorktreeObserver : IGitWorktreeObserver
                 behind = divergence.BehindBy;
             }
             cancellationToken.ThrowIfCancellationRequested();
-            return new(request, DateTimeOffset.UtcNow, GitObservationKind.Known, dirty, conflicts, ahead, behind);
+            return new(request, DateTimeOffset.UtcNow, GitObservationKind.Known, dirty, conflicts, ahead, behind)
+            {
+                MergeInProgress = repository.Info.CurrentOperation == CurrentOperation.Merge
+            };
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception) { return Unknown("ReadFailed"); }

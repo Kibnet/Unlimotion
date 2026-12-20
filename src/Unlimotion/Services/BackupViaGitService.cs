@@ -337,27 +337,32 @@ public class BackupViaGitService : IRemoteBackupService, ISshPublicKeyDirectoryR
                 return BackupConflictStatus.None;
             }
 
-            using var repo = new Repository(path);
-            var conflicts = repo.Index.Conflicts
-                .Select(conflict =>
-                {
-                    var conflictPath = GetConflictPath(conflict);
-                    return new BackupConflictFile(
-                        conflictPath,
-                        conflict.Ours != null,
-                        conflict.Theirs != null,
-                        CreateConflictFields(repo, conflict.Ancestor, conflict.Ours, conflict.Theirs));
-                })
-                .OrderBy(conflict => conflict.Path, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            return new BackupConflictStatus(HasConflictResolutionInProgress(repo), conflicts);
+            return ReadConflictStatus(path);
         }
         catch (Exception ex)
         {
             ShowUiError(ex.Message, ex);
             return BackupConflictStatus.None;
         }
+    }
+
+    internal static BackupConflictStatus ReadConflictStatus(string path)
+    {
+        using var repo = new Repository(path);
+        var conflicts = repo.Index.Conflicts
+            .Select(conflict =>
+            {
+                var conflictPath = GetConflictPath(conflict);
+                return new BackupConflictFile(
+                    conflictPath,
+                    conflict.Ours != null,
+                    conflict.Theirs != null,
+                    CreateConflictFields(repo, conflict.Ancestor, conflict.Ours, conflict.Theirs));
+            })
+            .OrderBy(conflict => conflict.Path, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return new BackupConflictStatus(HasConflictResolutionInProgress(repo), conflicts);
     }
 
     public void ResolveConflict(string path, BackupConflictResolution resolution) => RunDiagnostic(() => ResolveConflictCore(path, resolution));

@@ -584,6 +584,148 @@ public sealed class GitStatusIndicatorHeadlessTests
         }
     }
 
+    [Test]
+    [NotInParallel("DesktopUi")]
+    public async Task GitIndicator_OpenConflictRechecksTheRepositoryAndCancelDoesNotWrite()
+    {
+        if (await RunRenderedChildIfNeeded("/*/*/GitStatusIndicatorHeadlessTests/GitIndicator_OpenConflict*")) return;
+        var path = "";
+        using var session = DesktopAppSession.Launch(UnlimotionAppLaunchHost.CreateHeadlessLaunchOptions(
+            afterViewModelPrepared: prepared =>
+            {
+                path = ((FileStorage)prepared.taskRepository!.TaskTreeManager.Storage).Path;
+                Repository.Init(path);
+                File.WriteAllText(Path.Combine(path, "conflict.txt"), "base");
+                Commit(path);
+            }));
+        var window = session.MainWindow;
+        using var presentation = new HeadlessWindowPresentation(window);
+        var vm = HeadlessRuntime.Dispatch(() => (MainWindowViewModel)window.DataContext!);
+        var indicator = HeadlessRuntime.Dispatch(() => window.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetAutomationId(button) == "GitStatusIndicator"));
+        var directory = Path.GetFullPath(Path.Combine("artifacts", "git-indicator", "conflicts", Guid.NewGuid().ToString("N")));
+        Directory.CreateDirectory(directory);
+        var peer = Directory.CreateTempSubdirectory("Unlimotion.GitConflictPeer-");
+        var language = LocalizationService.Current.LanguageMode;
+        try
+        {
+            HeadlessRuntime.Dispatch(() =>
+            {
+                Localization.SetLanguage("ru");
+                window.Width = 1000;
+                window.Height = 720;
+                // The Headless host constructs the VM without App.SetupSettingsCommands.
+                ((App)Application.Current!).ConfigureConflictCommands(vm.Settings);
+                vm.Settings.GitBackupEnabled = true;
+            });
+            await Wait(() => indicator.IsVisible && vm.GitStatus.LastKnown != null && !vm.Settings.IsSourceMutationBlocked);
+            var file = Path.Combine(path, "conflict.txt");
+            var author = new Signature("Fixture", "test@example.com", DateTimeOffset.Now);
+            Repository.Clone(path, peer.FullName);
+            File.WriteAllText(Path.Combine(peer.FullName, "conflict.txt"), "remote");
+            Commit(peer.FullName);
+            File.WriteAllText(file, "local");
+            Commit(path);
+            Merge();
+            HeadlessRuntime.Dispatch(() => vm.GitStatus.RequestRefresh());
+            await Wait(() => vm.GitStatus.LastKnown?.HasConflicts == true);
+            var popup = HeadlessRuntime.Dispatch(() => (Control)((Flyout)indicator.Flyout!).Content!);
+            var before = Manifest();
+            Show();
+            var open = HeadlessRuntime.Dispatch(() => popup.GetVisualDescendants().OfType<Button>()
+                .Single(b => AutomationProperties.GetAutomationId(b) == "GitStatusOpenConflicts"));
+            await Wait(() => open.IsEffectivelyVisible && open.IsEffectivelyEnabled && !vm.GitStatus.IsStale);
+            Capture("open");
+            Click(open);
+            await Wait(() => !indicator.Flyout!.IsOpen && Resolver() != null);
+            await Assert.That(HeadlessRuntime.Dispatch(() => vm.Settings.SelectedBackupConflict?.Path)).IsEqualTo("conflict.txt");
+            await Wait(() => Resolver()!.GetVisualDescendants().OfType<Button>().Any(b =>
+                AutomationProperties.GetAutomationId(b) == "ConflictResolutionUseCurrentButton" && b.IsEffectivelyEnabled));
+            session.CaptureScreenshot(Path.Combine(directory, "resolver.png"));
+            var close = HeadlessRuntime.Dispatch(() => Resolver()!.GetVisualDescendants().OfType<Button>()
+                .Single(b => AutomationProperties.GetAutomationId(b) == "ConflictResolutionCloseButton"));
+            Click(close);
+            await Wait(() => Resolver() == null);
+            await Assert.That(Manifest()).IsEqualTo(before);
+
+            Show();
+            await Wait(() => !vm.GitStatus.IsStale);
+            using (var repo = new Repository(path)) repo.Reset(ResetMode.Hard, repo.Head.Tip);
+            var clean = Manifest();
+            Click(open);
+            await Wait(() => indicator.Flyout!.IsOpen && !open.IsVisible && !vm.GitStatus.IsStale && !vm.GitStatus.HasDirty && Resolver() == null &&
+                popup.GetVisualDescendants().OfType<TextBlock>().Any(b => b.IsVisible &&
+                    b.Text?.Contains(Localization.Get("GitIndicatorConflictGone")) == true));
+            await Assert.That(HeadlessRuntime.Dispatch(() => vm.Settings.IsConflictResolutionMode)).IsFalse();
+            Capture("gone");
+            await Assert.That(Manifest()).IsEqualTo(clean);
+            HeadlessRuntime.Dispatch(() => indicator.Flyout!.Hide());
+            Merge();
+            using (var repo = new Repository(path))
+            {
+                File.WriteAllText(file, "chosen");
+                Commands.Stage(repo, "conflict.txt");
+            }
+            HeadlessRuntime.Dispatch(() => vm.GitStatus.RequestRefresh());
+            Show();
+            await Wait(() => vm.GitStatus.LastKnown?.HasConflicts == false && open.IsVisible && open.IsEnabled);
+            var staged = Manifest();
+            Click(open);
+            await Wait(() => Resolver() != null && vm.Settings.CanCommitConflictResolution &&
+                Resolver()!.GetVisualDescendants().OfType<Button>().Any(b =>
+                    AutomationProperties.GetAutomationId(b) == "ConflictResolutionCommitButton" && b.IsEffectivelyEnabled));
+            await Assert.That(Manifest()).IsEqualTo(staged);
+
+            void Merge()
+            {
+                using var repo = new Repository(path);
+                if (repo.Network.Remotes["peer"] == null) repo.Network.Remotes.Add("peer", peer.FullName);
+                Commands.Fetch(repo, "peer", Array.Empty<string>(), new FetchOptions(), null);
+                repo.Merge(repo.Branches["peer/" + repo.Head.FriendlyName], author, new MergeOptions());
+            }
+
+            string Manifest() => string.Join("|", new[] { file, ".git/index", ".git/HEAD", ".git/MERGE_HEAD" }
+                .Select(name => Path.Combine(path, name)).Select(p => File.Exists(p)
+                    ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))) : "-"));
+
+            void Show() => HeadlessRuntime.Dispatch(() =>
+            {
+                indicator.Flyout!.ShowAt(indicator);
+                Dispatcher.UIThread.RunJobs();
+            });
+
+            void Capture(string name) => HeadlessRuntime.Dispatch(() =>
+            {
+                var root = (WindowBase)TopLevel.GetTopLevel(popup)!;
+                root.UpdateLayout();
+                using var frame = root.CaptureRenderedFrame() ?? throw new InvalidOperationException("No popup frame.");
+                frame.Save(Path.Combine(directory, name + ".png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            });
+        }
+        finally
+        {
+            HeadlessRuntime.Dispatch(() => { Localization.SetLanguage(language); window.Close(); });
+            foreach (var f in peer.EnumerateFiles("*", SearchOption.AllDirectories)) f.Attributes &= ~FileAttributes.ReadOnly;
+            peer.Delete(true);
+        }
+
+        ConflictResolutionControl? Resolver() => window.GetVisualDescendants().OfType<ConflictResolutionControl>()
+            .FirstOrDefault(c => c.IsEffectivelyVisible);
+        Task Wait(Func<bool> condition) => UiAssert.TextEqualsAsync(() => HeadlessRuntime.Dispatch(() =>
+        {
+            Dispatcher.UIThread.RunJobs();
+            return condition().ToString();
+        }), "True");
+        void Click(Button button) => HeadlessRuntime.Dispatch(() =>
+        {
+            var root = (WindowBase)TopLevel.GetTopLevel(button)!;
+            button.Focus();
+            root.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            root.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Dispatcher.UIThread.RunJobs();
+        });
+    }
+
     private static void Commit(string path)
     {
         using var repo = new Repository(path);

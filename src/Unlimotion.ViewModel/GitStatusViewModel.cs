@@ -55,11 +55,13 @@ public sealed class GitStatusViewModel : INotifyPropertyChanged, IDisposable
         !_projectionReady ? L10n.Get("GitIndicatorSettingsLoading") :
         !_enabled ? L10n.Get("GitIndicatorDisabled") : Details;
     public bool IsBusy => _operations.Count != 0;
+    public bool HasConflictAction => IsIndicatorVisible &&
+        (_sample?.HasConflicts == true || _sample?.MergeInProgress == true);
     public bool HasDirty => _sample?.DirtyFileCount > 0;
     public bool IsStale => _pending || _readError != null ||
         (_sample != null && _now() - _sample.ObservedAt > TimeSpan.FromSeconds(30));
     public GitIndicatorState State => _request?.Applicable == false ? GitIndicatorState.NotApplicable :
-        _sample?.HasConflicts == true || _operationError != null ? GitIndicatorState.Attention :
+        HasConflictAction || _operationError != null ? GitIndicatorState.Attention :
         IsBusy ? GitIndicatorState.Syncing : HasDirty ? GitIndicatorState.Dirty :
         _sample == null || IsStale ? GitIndicatorState.Unknown : GitIndicatorState.Idle;
     public string Glyph => State switch
@@ -83,6 +85,80 @@ public sealed class GitStatusViewModel : INotifyPropertyChanged, IDisposable
         (_readError != null ? "\n" + L10n.Get("GitIndicatorReadError") : "") +
         (_operationError != null ? "\n" + L10n.Get("GitIndicatorOperationError") : "") +
         (_previousOperationError != null ? "\n" + L10n.Get("GitIndicatorPreviousError") : "");
+    private string? _conflictNotice;
+    private long _conflictCheck;
+    private bool _checkingConflicts;
+    private bool _detailsOpen;
+    public bool CanCheckConflicts => HasConflictAction && !IsBusy && !_checkingConflicts;
+    public string ConflictNotice => _conflictNotice == null ? "" : L10n.Get(_conflictNotice);
+    public bool HasConflictNotice => _conflictNotice != null;
+    public string ConflictActionLabel => L10n.Get(_checkingConflicts ? "GitIndicatorChecking" :
+        _sample?.HasConflicts == true ? "GitIndicatorResolve" : "GitIndicatorFinishMerge");
+
+    internal void OpenDetails()
+    {
+        _detailsOpen = true;
+        RequestRefresh();
+    }
+
+    internal void CloseDetails()
+    {
+        _detailsOpen = false;
+        CancelConflictCheck();
+    }
+
+    private void CancelConflictCheck()
+    {
+        if (!_checkingConflicts && _conflictNotice == null) return;
+        ++_conflictCheck;
+        _checkingConflicts = false;
+        _conflictNotice = null;
+        Changed();
+    }
+
+    internal async Task<BackupConflictStatus?> CheckConflictsAsync(SettingsViewModel settings,
+        Func<string, Task<BackupConflictStatus>> read)
+    {
+        if (!CanCheckConflicts || settings.IsSourceMutationBlocked || _request == null ||
+            !ReferenceEquals(settings.GitStatus, this)) return null;
+        var admission = settings.CaptureSourceAdmission();
+        var request = _request;
+        var check = ++_conflictCheck;
+        _checkingConflicts = true;
+        _conflictNotice = null;
+        Changed();
+        try
+        {
+            BackupConflictStatus result;
+            try { result = await read(request.RepositoryPath); }
+            catch (Exception)
+            {
+                if (check == _conflictCheck && Matches(request)) _conflictNotice = "GitIndicatorReadError";
+                return null;
+            }
+            if (check != _conflictCheck || !Matches(request) || IsBusy ||
+                !ReferenceEquals(settings.GitStatus, this) || !settings.IsSourceAdmissionCurrent(admission))
+                return null;
+            if (result.IsInProgress || result.Conflicts.Count != 0) return result;
+            // The previous sample (including its file count) predates the confirmed resolution.
+            // Discard any older observation still in flight before requesting a fresh one.
+            _sample = null;
+            InvalidateRead();
+            _conflictNotice = "GitIndicatorConflictGone";
+            RequestRefresh();
+            return result;
+        }
+        finally
+        {
+            if (check == _conflictCheck)
+            {
+                _checkingConflicts = false;
+                Changed();
+                RequestRefresh();
+            }
+        }
+    }
+
     public string SettingsLabel => L10n.Get("GitIndicatorSettings");
 
     public void SetSource(string sourceId, string path, bool applicable,
@@ -96,6 +172,7 @@ public sealed class GitStatusViewModel : INotifyPropertyChanged, IDisposable
         _sourceCancellation = new();
         ++_generation;
         _sourceVersion = sourceVersion;
+        CancelConflictCheck();
         _request = new(sourceId, applicable ? GitObservationRequest.CanonicalPath(path) : "", ++_readEpoch,
             applicable, remoteName, branchName);
         _sample = null;
@@ -143,6 +220,7 @@ public sealed class GitStatusViewModel : INotifyPropertyChanged, IDisposable
         if (_request != null) _request = _request with { Generation = _readEpoch };
         _readingGeneration = -1;
         _pending = _queued = false;
+        CancelConflictCheck();
     }
 
     public void SetVisible(bool visible)
@@ -179,7 +257,16 @@ public sealed class GitStatusViewModel : INotifyPropertyChanged, IDisposable
             _dispatch(() =>
             {
                 if (!Matches(observation.Request)) return;
-                if (observation.Kind == GitObservationKind.Known) { _sample = observation; _readError = null; }
+                if (observation.Kind == GitObservationKind.Known)
+                {
+                    var hadConflict = HasConflictAction;
+                    _sample = observation;
+                    _readError = null;
+                    if (_detailsOpen && hadConflict && !HasConflictAction)
+                        _conflictNotice = "GitIndicatorConflictGone";
+                    else if (HasConflictAction && _conflictNotice == "GitIndicatorConflictGone")
+                        _conflictNotice = null;
+                }
                 else _readError = observation.ErrorCode ?? "Unknown";
                 FinishRead(request);
             });
@@ -223,6 +310,7 @@ public sealed class GitStatusViewModel : INotifyPropertyChanged, IDisposable
         {
             if (_operations.Count == 0) { _previousOperationError = _operationError ?? _previousOperationError; _operationError = null; }
             _operations.Add(diagnostic.OperationId);
+            CancelConflictCheck();
         }
         else
         {

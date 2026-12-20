@@ -22,7 +22,10 @@ public sealed record GitObservationRequest(string SourceId, string RepositoryPat
 
 public sealed record GitWorktreeObservation(GitObservationRequest Request, DateTimeOffset ObservedAt,
     GitObservationKind Kind, int? DirtyFileCount = null, bool? HasConflicts = null,
-    int? Ahead = null, int? Behind = null, string? ErrorCode = null);
+    int? Ahead = null, int? Behind = null, string? ErrorCode = null)
+{
+    public bool MergeInProgress { get; init; }
+}
 
 public interface IGitWorktreeObserver
 {

@@ -244,6 +244,54 @@ public sealed class GitStatusIndicatorTests : IDisposable
     }
 
     [Test]
+    public async Task Coordinator_ConflictActionRejectsLateReadsAndAllowsRetry()
+    {
+        var observer = new ControlledObserver();
+        using var vm = new GitStatusViewModel(observer);
+        var config = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        using var lifetime = config as IDisposable;
+        using var settings = new SettingsViewModel(config) { GitStatus = vm };
+        vm.SetEligibility(true, true);
+        vm.SetSource("A", _root, true);
+        await observer.Reply(1);
+        await Until(() => vm.HasDirty);
+        await Assert.That(vm.HasConflictAction).IsFalse();
+        vm.RequestRefresh();
+        await observer.Reply(1, conflicts: true);
+        await Until(() => vm.CanCheckConflicts);
+
+        vm.OpenDetails();
+        await observer.Reply(0);
+        await Until(() => vm.HasConflictNotice && !vm.HasConflictAction);
+        vm.CloseDetails();
+        await Assert.That(vm.HasConflictNotice).IsFalse();
+        vm.OpenDetails();
+        await observer.Reply(1, conflicts: true);
+        await Until(() => vm.CanCheckConflicts);
+
+        var failed = await vm.CheckConflictsAsync(settings, _ => throw new IOException("private path"));
+        await Assert.That(failed).IsNull();
+        await Assert.That(vm.ConflictNotice).IsEqualTo(Unlimotion.ViewModel.Localization.Localization.Get("GitIndicatorReadError"));
+        await Assert.That(vm.CanCheckConflicts).IsTrue();
+
+        var pending = new TaskCompletionSource<BackupConflictStatus>();
+        var cancelled = vm.CheckConflictsAsync(settings, _ => pending.Task);
+        await Assert.That(vm.CanCheckConflicts).IsFalse();
+        vm.CloseDetails();
+        pending.SetResult(new(true, []));
+        await Assert.That(await cancelled).IsNull();
+        await Assert.That(vm.HasConflictNotice).IsFalse();
+
+        pending = new();
+        var switching = vm.CheckConflictsAsync(settings, _ => pending.Task);
+        vm.SetSource("B", _root, true);
+        pending.SetResult(new(true, []));
+        await Assert.That(await switching).IsNull();
+        await Assert.That(vm.HasConflictAction).IsFalse();
+        await Assert.That(settings.IsConflictResolutionMode).IsFalse();
+    }
+
+    [Test]
     public async Task Coordinator_SyncTimeoutErrorRetryAndConfirmedConflictHaveCorrectPriority()
     {
         var observer = new ControlledObserver();

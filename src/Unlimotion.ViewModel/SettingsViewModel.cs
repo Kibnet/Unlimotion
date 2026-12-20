@@ -192,6 +192,7 @@ public partial class SettingsViewModel : IDisposable
     public ICommand? ResolveConflictUseFieldSelectionCommand { get; set; }
     public ICommand? RefreshBackupConflictsCommand { get; set; }
     public ICommand? CommitConflictResolutionCommand { get; set; }
+    internal Action<BackupConflictStatus>? OpenObservedConflicts { get; set; }
     public ICommand? OpenConflictResolutionWindowCommand { get; set; }
     public ICommand? GenerateSshKeyCommand { get; set; }
     public ICommand? RefreshSshKeysCommand { get; set; }
@@ -1067,9 +1068,11 @@ public partial class SettingsViewModel : IDisposable
         GitRemoteUrl = result.RemoteUrl;
     }
 
-    public void ReloadBackupConflictStatus()
+    public void ReloadBackupConflictStatus() =>
+        ApplyBackupConflictStatus(_backupService?.GetConflictStatus() ?? BackupConflictStatus.None);
+
+    internal void ApplyBackupConflictStatus(BackupConflictStatus conflictStatus)
     {
-        var conflictStatus = _backupService?.GetConflictStatus() ?? BackupConflictStatus.None;
         var selectedPath = SelectedBackupConflict?.Path;
         _conflictDrafts.Clear();
         SelectedBackupConflict = null;
