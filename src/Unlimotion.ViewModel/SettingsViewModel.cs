@@ -73,6 +73,9 @@ public partial class SettingsViewModel : IDisposable
     private int _updateCheckIntervalValue;
     private ApplicationUpdateCheckIntervalUnit _updateCheckIntervalUnit;
     private BackupConflictFile? _selectedBackupConflict;
+    // Drafts belong to one snapshot. A path can describe different content after refresh.
+    private readonly Dictionary<BackupConflictFile, List<BackupConflictFieldDecision>> _conflictDrafts =
+        new(ReferenceEqualityComparer.Instance);
     private TaskSpaceOptionViewModel? _selectedTaskSpace;
     private TaskSpaceOptionViewModel? _headerTaskSpace;
     private Func<GitSettingsProjection?>? _gitProjectionProvider;
@@ -942,9 +945,18 @@ public partial class SettingsViewModel : IDisposable
         set
         {
             _selectedBackupConflict = value;
-            SelectedBackupConflictFields = value?.Fields
-                .Select(conflictField => new BackupConflictFieldDecision(conflictField))
-                .ToList() ?? new List<BackupConflictFieldDecision>();
+            if (value == null)
+                SelectedBackupConflictFields = new();
+            else
+            {
+                if (!_conflictDrafts.TryGetValue(value, out var fields))
+                {
+                    fields = value.Fields.Select(conflictField => new BackupConflictFieldDecision(conflictField)).ToList();
+                    _conflictDrafts.Add(value, fields);
+                }
+
+                SelectedBackupConflictFields = fields;
+            }
             RefreshBackupActionAvailability();
         }
     }
@@ -1059,6 +1071,8 @@ public partial class SettingsViewModel : IDisposable
     {
         var conflictStatus = _backupService?.GetConflictStatus() ?? BackupConflictStatus.None;
         var selectedPath = SelectedBackupConflict?.Path;
+        _conflictDrafts.Clear();
+        SelectedBackupConflict = null;
         BackupConflicts = conflictStatus.Conflicts.ToList();
         SelectedBackupConflict = BackupConflicts.FirstOrDefault(conflict =>
                                      string.Equals(conflict.Path, selectedPath, StringComparison.Ordinal))
@@ -1070,6 +1084,7 @@ public partial class SettingsViewModel : IDisposable
 
     public void MarkConflictResolutionPendingCommit()
     {
+        _conflictDrafts.Clear();
         BackupConflicts = new List<BackupConflictFile>();
         SelectedBackupConflict = null;
         HasBackupConflictFiles = false;
@@ -1079,6 +1094,7 @@ public partial class SettingsViewModel : IDisposable
 
     public void CompleteConflictResolution()
     {
+        _conflictDrafts.Clear();
         BackupConflicts = new List<BackupConflictFile>();
         SelectedBackupConflict = null;
         HasBackupConflictFiles = false;

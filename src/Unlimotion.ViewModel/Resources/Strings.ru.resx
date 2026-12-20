@@ -197,6 +197,10 @@
   <data name="ConflictMissingValue" xml:space="preserve"><value>Отсутствует</value></data>
   <data name="ConflictNotFound" xml:space="preserve"><value>Конфликт не найден: {0}</value></data>
   <data name="ConflictPathNotSpecified" xml:space="preserve"><value>Путь конфликтующего файла не указан.</value></data>
+  <data name="ConflictResolutionShortTitle" xml:space="preserve"><value>Конфликты Git</value></data>
+  <data name="ConflictResolutionChooseFile" xml:space="preserve"><value>Файлы</value></data>
+  <data name="ConflictResolutionCompare" xml:space="preserve"><value>Сравнение</value></data>
+  <data name="ConflictResolutionWholeFile" xml:space="preserve"><value>Весь файл</value></data>
   <data name="ConflictResolutionFilesTitle" xml:space="preserve"><value>Конфликтующие файлы</value></data>
   <data name="ConflictResolutionSelectedFileHint" xml:space="preserve"><value>Просмотрите измененные свойства, сравните обе версии и выберите итоговое значение.</value></data>
   <data name="ConflictResolutionWholeFileHint" xml:space="preserve"><value>Этот файл нельзя исправить по отдельным полям. Выберите текущую или входящую версию целиком.</value></data>

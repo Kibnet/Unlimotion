@@ -197,6 +197,10 @@
   <data name="ConflictMissingValue" xml:space="preserve"><value>Missing</value></data>
   <data name="ConflictNotFound" xml:space="preserve"><value>Conflict not found: {0}</value></data>
   <data name="ConflictPathNotSpecified" xml:space="preserve"><value>Conflict path is not specified.</value></data>
+  <data name="ConflictResolutionShortTitle" xml:space="preserve"><value>Git conflicts</value></data>
+  <data name="ConflictResolutionChooseFile" xml:space="preserve"><value>Files</value></data>
+  <data name="ConflictResolutionCompare" xml:space="preserve"><value>Compare</value></data>
+  <data name="ConflictResolutionWholeFile" xml:space="preserve"><value>Whole file</value></data>
   <data name="ConflictResolutionFilesTitle" xml:space="preserve"><value>Conflicting files</value></data>
   <data name="ConflictResolutionSelectedFileHint" xml:space="preserve"><value>Review changed properties, compare both versions, and choose the resulting value.</value></data>
   <data name="ConflictResolutionWholeFileHint" xml:space="preserve"><value>This file cannot be resolved field by field. Choose the current or incoming version for the whole file.</value></data>
