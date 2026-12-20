@@ -922,7 +922,7 @@ public class SettingsControlResponsiveUiTests
     }
 
     [Test]
-    public async Task ConflictResolutionControl_UsesSingleColumnLayoutOnPhoneWidth()
+    public async Task ConflictResolutionControl_Phone_SwitchesFilesAndKeepsDraftAcrossResize()
     {
         await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
         await session.DispatchAsync(async () =>
@@ -951,10 +951,36 @@ public class SettingsControlResponsiveUiTests
                 var filePane = FindControlByAutomationId<Border>(view, "ConflictResolutionFilePane");
                 var detailsPane = FindControlByAutomationId<Border>(view, "ConflictResolutionDetailPanel");
 
-                await Assert.That(Grid.GetColumn(filePane)).IsEqualTo(0);
-                await Assert.That(Grid.GetRow(filePane)).IsEqualTo(0);
-                await Assert.That(Grid.GetColumn(detailsPane)).IsEqualTo(0);
-                await Assert.That(Grid.GetRow(detailsPane)).IsEqualTo(1);
+                var chooser = FindControlByAutomationId<Button>(view, "ConflictResolutionChooseFile");
+                var list = FindControlByAutomationId<ListBox>(view, "ConflictResolutionFileList");
+                await Assert.That(filePane.IsVisible).IsFalse();
+                await Assert.That(detailsPane.IsVisible).IsTrue();
+                settings.SelectedBackupConflictFields[1].IsMergeSelected = true;
+                settings.SelectedBackupConflictFields[1].EditedMergedValue = "Draft before resizing";
+                await ClickControlAsync(window, chooser);
+                await Assert.That(filePane.IsVisible).IsTrue();
+                await Assert.That(detailsPane.IsVisible).IsFalse();
+                await ClickControlAsync(window, (ListBoxItem)list.ContainerFromIndex(1)!);
+                await Assert.That(detailsPane.IsVisible).IsTrue();
+                await Assert.That(settings.SelectedBackupConflict?.Path).IsEqualTo("Tasks/deleted-task.json");
+                await ClickControlAsync(window, chooser);
+                await ClickControlAsync(window, (ListBoxItem)list.ContainerFromIndex(0)!);
+                await Assert.That(settings.SelectedBackupConflictFields[1].EditedMergedValue)
+                    .IsEqualTo("Draft before resizing");
+
+                window.Width = 900;
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(Grid.GetColumn(detailsPane)).IsEqualTo(1);
+                await Assert.That(filePane.IsVisible && detailsPane.IsVisible).IsTrue();
+                window.Width = 360;
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(filePane.IsVisible).IsFalse();
+                await Assert.That(settings.SelectedBackupConflictFields[1].IsMergeSelected).IsTrue();
+                await Assert.That(settings.SelectedBackupConflictFields[1].EditedMergedValue)
+                    .IsEqualTo("Draft before resizing");
+                settings.ReloadBackupConflictStatus();
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(settings.SelectedBackupConflictFields[1].IsMergeSelected).IsFalse();
             }
             finally
             {
@@ -998,34 +1024,24 @@ public class SettingsControlResponsiveUiTests
                 var filePane = FindControlByAutomationId<Border>(view, "ConflictResolutionFilePane");
                 var conflictList = FindControlByAutomationId<ListBox>(view, "ConflictResolutionFileList");
                 var detailsPane = FindControlByAutomationId<Border>(view, "ConflictResolutionDetailPanel");
-                var useCurrentButton = FindControlByAutomationId<Button>(view, "ConflictResolutionUseCurrentButton");
-                var useIncomingButton = FindControlByAutomationId<Button>(view, "ConflictResolutionUseIncomingButton");
-                var applyFieldsButton = FindControlByAutomationId<Button>(view, "ConflictResolutionApplyFieldsButton");
-                var refreshButton = FindControlByAutomationId<Button>(view, "ConflictResolutionRefreshButton");
-                var commitButton = FindControlByAutomationId<Button>(view, "ConflictResolutionCommitButton");
-
-                var filePaneBounds = GetBoundsRelativeTo(view, filePane);
-                var conflictListBounds = GetBoundsRelativeTo(view, conflictList);
-                var detailsPaneBounds = GetBoundsRelativeTo(view, detailsPane);
-                var actionButtonBounds = new[]
-                {
-                    GetBoundsRelativeTo(view, useCurrentButton),
-                    GetBoundsRelativeTo(view, useIncomingButton),
-                    GetBoundsRelativeTo(view, applyFieldsButton),
-                    GetBoundsRelativeTo(view, refreshButton),
-                    GetBoundsRelativeTo(view, commitButton)
-                };
-                var actionBottom = actionButtonBounds.Max(static bounds => bounds.Bottom);
-
+                var chooser = FindControlByAutomationId<Button>(view, "ConflictResolutionChooseFile");
+                var apply = FindControlByAutomationId<Button>(view, "ConflictResolutionApplyFieldsButton");
+                var scroll = view.FindControl<ScrollViewer>("ComparisonScroll")!;
                 await Assert.That(conflictList.ItemCount).IsEqualTo(24);
-                await Assert.That(filePaneBounds.Bottom).IsLessThanOrEqualTo(view.Bounds.Height + 1);
-                await Assert.That(detailsPaneBounds.Bottom).IsLessThanOrEqualTo(view.Bounds.Height + 1);
-                await Assert.That(actionBottom).IsLessThanOrEqualTo(view.Bounds.Height + 1);
-                await Assert.That(actionBottom).IsLessThanOrEqualTo(detailsPaneBounds.Bottom + 1);
-                await Assert.That(conflictListBounds.Height).IsLessThanOrEqualTo(filePaneBounds.Height);
-                await Assert.That(filePaneBounds.Height).IsLessThanOrEqualTo(view.Bounds.Height * 0.45);
-                await Assert.That(detailsPaneBounds.Height).IsGreaterThan(filePaneBounds.Height);
-                await Assert.That(detailsPaneBounds.Height).IsGreaterThan(180);
+                await Assert.That(filePane.IsVisible).IsFalse();
+                await Assert.That(scroll.Bounds.Height).IsGreaterThan(view.Bounds.Height * 0.55);
+                await Assert.That(GetBoundsRelativeTo(view, apply).Bottom).IsLessThanOrEqualTo(view.Bounds.Height + 1);
+                await ClickControlAsync(window, chooser);
+                await Assert.That(detailsPane.IsVisible).IsFalse();
+                await Assert.That(conflictList.Bounds.Height).IsGreaterThan(view.Bounds.Height * 0.65);
+                await ClickControlAsync(window, (ListBoxItem)conflictList.ContainerFromIndex(0)!);
+                await Assert.That(detailsPane.IsVisible).IsTrue();
+                await ClickControlAsync(window, chooser);
+                settings.MarkConflictResolutionPendingCommit();
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(filePane.IsVisible).IsFalse();
+                await Assert.That(detailsPane.IsVisible).IsTrue();
+                await Assert.That(chooser.IsVisible).IsFalse();
             }
             finally
             {
@@ -1098,6 +1114,106 @@ public class SettingsControlResponsiveUiTests
                 {
                     File.Delete(configPath);
                 }
+            }
+        }, CancellationToken.None);
+    }
+
+    [Test]
+    public async Task ConflictResolutionControl_RenderedNavigation()
+    {
+        if (await ImportanceRenderedProcess.RunIfNeededAsync(
+                nameof(ConflictResolutionControl_RenderedNavigation),
+                nameof(SettingsControlResponsiveUiTests))) return;
+
+        const string language = "ru";
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(ImportanceRenderedAppBuilder));
+        await session.DispatchAsync(async () =>
+        {
+            var previousLocalization = Unlimotion.ViewModel.Localization.LocalizationService.Current;
+            var previousTheme = Application.Current!.RequestedThemeVariant;
+            var previousCulture = System.Globalization.CultureInfo.CurrentCulture;
+            var previousUiCulture = System.Globalization.CultureInfo.CurrentUICulture;
+            var previousDefaultCulture = System.Globalization.CultureInfo.DefaultThreadCurrentCulture;
+            var previousDefaultUiCulture = System.Globalization.CultureInfo.DefaultThreadCurrentUICulture;
+            Window? window = null;
+            try
+            {
+                Unlimotion.ViewModel.Localization.LocalizationService.Current =
+                    new Unlimotion.ViewModel.Localization.LocalizationService();
+                Unlimotion.ViewModel.Localization.Localization.SetLanguage(language);
+                foreach (var key in Unlimotion.ViewModel.Localization.LocalizationService.Current
+                    .GetResourceKeys(System.Globalization.CultureInfo.InvariantCulture))
+                    Application.Current!.Resources[key] = Unlimotion.ViewModel.Localization.LocalizationService.Current.Get(key);
+                Application.Current.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light;
+                var config = new ConfigurationBuilder().AddInMemoryCollection().Build();
+                var settings = new SettingsViewModel(config,
+                    new FakeRemoteBackupService { ConflictStatus = CreateManyConflictStatus(24) });
+                settings.SetBackupConnectionState(BackupStatusState.ConflictResolution);
+                settings.ResolveConflictUseFieldSelectionCommand = new TestParameterCommand(_ => { });
+                settings.RefreshBackupConflictsCommand = new TestParameterCommand(_ => { });
+                var view = new ConflictResolutionControl { DataContext = settings };
+                window = CreateWindow(view, 360, 760);
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var chooser = FindControlByAutomationId<Button>(view, "ConflictResolutionChooseFile");
+                var list = FindControlByAutomationId<ListBox>(view, "ConflictResolutionFileList");
+                var scroll = view.FindControl<ScrollViewer>("ComparisonScroll")!;
+                var apply = FindControlByAutomationId<Button>(view, "ConflictResolutionApplyFieldsButton");
+                void SaveFrame(string name)
+                {
+                    var path = Path.GetFullPath(Path.Combine("artifacts", "git-conflicts", name + ".png"));
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    using var frame = window.CaptureRenderedFrame()
+                        ?? throw new InvalidOperationException("No conflict comparison frame.");
+                    frame.Save(path);
+                }
+
+                SaveFrame("phone");
+                await Assert.That(chooser.Bounds.Height).IsGreaterThanOrEqualTo(40);
+                await Assert.That(GetBoundsRelativeTo(view, apply).Right).IsLessThanOrEqualTo(view.Bounds.Width + 1);
+                var useIncoming = FindControlByAutomationId<Button>(view, "ConflictResolutionUseIncomingButton");
+                useIncoming.BringIntoView();
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(GetBoundsRelativeTo(view, useIncoming).Bottom)
+                    .IsLessThanOrEqualTo(GetBoundsRelativeTo(view, scroll).Bottom + 1);
+                scroll.Offset = default;
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(scroll.Bounds.Height).IsGreaterThan(400);
+                await ClickControlAsync(window, chooser);
+                SaveFrame("files");
+                await Assert.That(list.IsEffectivelyVisible).IsTrue();
+                list.SelectedIndex = 1;
+                list.Focus();
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+                window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(scroll.IsEffectivelyVisible).IsTrue();
+                await Assert.That(settings.SelectedBackupConflict).IsEqualTo(settings.BackupConflicts[1]);
+                window.Width = 680;
+                window.Height = 360;
+                Dispatcher.UIThread.RunJobs();
+                SaveFrame("landscape");
+                await Assert.That(scroll.Bounds.Height).IsGreaterThan(100);
+                await Assert.That(GetBoundsRelativeTo(view, apply).Bottom).IsLessThanOrEqualTo(view.Bounds.Height + 1);
+                Application.Current.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
+                window.Width = 920;
+                window.Height = 720;
+                Dispatcher.UIThread.RunJobs();
+                SaveFrame("wide");
+                await Assert.That(list.IsEffectivelyVisible && scroll.IsEffectivelyVisible).IsTrue();
+                await Assert.That(settings.SelectedBackupConflict).IsEqualTo(settings.BackupConflicts[1]);
+            }
+            finally
+            {
+                if (window != null) { window.Content = null; window.Close(); }
+                Unlimotion.ViewModel.Localization.LocalizationService.Current = previousLocalization;
+                foreach (var key in previousLocalization.GetResourceKeys(System.Globalization.CultureInfo.InvariantCulture))
+                    Application.Current!.Resources[key] = previousLocalization.Get(key);
+                Application.Current!.RequestedThemeVariant = previousTheme;
+                System.Globalization.CultureInfo.CurrentCulture = previousCulture;
+                System.Globalization.CultureInfo.CurrentUICulture = previousUiCulture;
+                System.Globalization.CultureInfo.DefaultThreadCurrentCulture = previousDefaultCulture;
+                System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = previousDefaultUiCulture;
             }
         }, CancellationToken.None);
     }

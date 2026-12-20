@@ -39,6 +39,7 @@
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style Selector="TextBlock.FieldLabel">
+            <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
         <Style Selector="Button.PrimaryConflictAction">
@@ -47,9 +48,27 @@
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Padding" Value="12,6" />
         </Style>
+        <Style Selector="WrapPanel.ActionButtons > Button">
+            <Setter Property="Margin" Value="0,0,6,4" />
+        </Style>
+        <Style Selector="Border.compact Border.ConflictPane">
+            <Setter Property="Padding" Value="8" />
+        </Style>
+        <Style Selector="WrapPanel.ActionButtons > RadioButton">
+            <Setter Property="Margin" Value="0,0,10,0" />
+        </Style>
+        <Style Selector="Border.compact TextBlock.FieldLabel">
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+        <Style Selector="Border.compact Button">
+            <Setter Property="MinHeight" Value="44" />
+        </Style>
+        <Style Selector="Border.compact RadioButton">
+            <Setter Property="MinHeight" Value="40" />
+        </Style>
     </UserControl.Styles>
 
-    <Border Background="{DynamicResource ThemeControlLowBrush}"
+    <Border x:Name="Frame" Background="{DynamicResource ThemeControlLowBrush}"
             Padding="16"
             MaxWidth="1080"
             MaxHeight="760"
@@ -58,15 +77,27 @@
         <Grid RowDefinitions="Auto,*"
               RowSpacing="14">
             <Grid ColumnDefinitions="*,Auto"
-                  ColumnSpacing="12">
+                  ColumnSpacing="8">
                 <StackPanel>
-                    <TextBlock Classes="SectionTitle"
-                               Text="{DynamicResource SyncConflictsTitle}" />
-                    <TextBlock Classes="SectionHint"
-                               Margin="0,4,0,0"
-                               Text="{DynamicResource ConflictResolutionWindowHint}" />
-                    <TextBlock Classes="SectionHint"
-                               Margin="0,4,0,0"
+                    <StackPanel x:Name="FullHeading">
+                        <TextBlock Classes="SectionTitle" TextWrapping="Wrap"
+                                   Text="{DynamicResource SyncConflictsTitle}" />
+                        <TextBlock Classes="SectionHint" Margin="0,4,0,0"
+                                   Text="{DynamicResource ConflictResolutionWindowHint}" />
+                    </StackPanel>
+                    <Grid x:Name="CompactHeading" ColumnDefinitions="*,Auto" ColumnSpacing="6" IsVisible="False">
+                        <TextBlock Classes="SectionTitle" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   Text="{DynamicResource ConflictResolutionShortTitle}" />
+                        <Button Grid.Column="1" x:Name="ChooseFile" Click="ChooseFile_OnClick"
+                                AutomationProperties.AutomationId="ConflictResolutionChooseFile">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock x:Name="FilesLabel" Text="{DynamicResource ConflictResolutionChooseFile}" />
+                                <TextBlock x:Name="FileCount" Text="{Binding BackupConflicts.Count}" />
+                                <TextBlock x:Name="CompareLabel" Text="{DynamicResource ConflictResolutionCompare}" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                    <TextBlock x:Name="StatusLine" Classes="SectionHint" Margin="0,4,0,0"
                                Text="{Binding BackupStatusText}"
                                AutomationProperties.AutomationId="ConflictResolutionStatusText" />
                 </StackPanel>
@@ -92,12 +123,12 @@
                           MinHeight="0">
                         <TextBlock Classes="SectionTitle"
                                    Text="{DynamicResource ConflictResolutionFilesTitle}" />
-                        <ListBox Grid.Row="1"
+                        <ListBox Grid.Row="1" x:Name="Files" Tapped="Files_OnTapped" KeyDown="Files_OnKeyDown"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                  Margin="0,10,0,0"
                                  MinHeight="0"
                                  ItemsSource="{Binding BackupConflicts}"
                                  SelectedItem="{Binding SelectedBackupConflict, Mode=TwoWay}"
-                                 SelectedIndex="0"
                                  IsVisible="{Binding HasBackupConflictFiles}"
                                  AutomationProperties.AutomationId="ConflictResolutionFileList">
                             <ListBox.ItemTemplate>
@@ -136,21 +167,21 @@
                     <Grid RowDefinitions="Auto,*,Auto"
                           MinHeight="0">
                         <StackPanel>
-                            <TextBlock Classes="SectionTitle"
+                            <TextBlock x:Name="SelectedPath" Classes="SectionTitle"
                                        Text="{Binding SelectedBackupConflict.Path}"
                                        TextWrapping="Wrap"
                                        AutomationProperties.AutomationId="ConflictResolutionSelectedFilePath" />
-                            <TextBlock Classes="SectionHint"
+                            <TextBlock x:Name="SelectedHint" Classes="SectionHint"
                                        Margin="0,4,0,0"
                                        Text="{DynamicResource ConflictResolutionSelectedFileHint}" />
                         </StackPanel>
 
-                        <ScrollViewer Grid.Row="1"
+                        <ScrollViewer x:Name="ComparisonScroll" Grid.Row="1"
                                       Margin="0,12,0,12"
                                       MinHeight="0"
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel>
+                            <StackPanel IsVisible="{Binding HasBackupConflictFiles}">
                                 <StackPanel IsVisible="{Binding SelectedBackupConflict.CanResolveByFields}"
                                             AutomationProperties.AutomationId="ConflictResolutionFieldPanel">
                                     <ItemsControl ItemsSource="{Binding SelectedBackupConflictFields}"
@@ -165,7 +196,8 @@
                                                                        FontWeight="SemiBold"
                                                                        TextWrapping="Wrap"
                                                                        Margin="0,0,8,0" />
-                                                            <TextBlock Text="{DynamicResource ConflictFieldRealConflict}"
+                                                            <TextBlock Foreground="{DynamicResource SystemControlHighlightAccentBrush}"
+                                                                   Text="{DynamicResource ConflictFieldRealConflict}"
                                                                        FontWeight="SemiBold"
                                                                        IsVisible="{Binding IsRealConflict}"
                                                                        AutomationProperties.AutomationId="ConflictResolutionRealConflictBadge" />
@@ -210,7 +242,7 @@
                                                                          AcceptsReturn="True"
                                                                          MinHeight="72"
                                                                          TextWrapping="Wrap"
-                                                                         Watermark="{DynamicResource ConflictEditMergedValue}"
+                                                                         PlaceholderText="{DynamicResource ConflictEditMergedValue}"
                                                                          AutomationProperties.AutomationId="ConflictResolutionEditedMergeTextBox" />
                                                             </Grid>
                                                         </Grid>
@@ -254,22 +286,29 @@
                                            IsVisible="{Binding !SelectedBackupConflict.CanResolveByFields}"
                                            Text="{DynamicResource ConflictResolutionWholeFileHint}"
                                            AutomationProperties.AutomationId="ConflictResolutionWholeFileHint" />
+                                <StackPanel>
+                                    <TextBlock Classes="SectionTitle" Margin="0,4,0,6"
+                                               Text="{DynamicResource ConflictResolutionWholeFile}" />
+                                    <WrapPanel Classes="ActionButtons">
+                                        <Button Content="{DynamicResource UseCurrentConflictVersion}"
+                                                Command="{Binding ResolveConflictUseCurrentCommand}"
+                                                CommandParameter="{Binding SelectedBackupConflict}"
+                                                IsEnabled="{Binding CanResolveSelectedConflictUseCurrent}"
+                                                AutomationProperties.AutomationId="ConflictResolutionUseCurrentButton" />
+                                        <Button Content="{DynamicResource UseIncomingConflictVersion}"
+                                                Command="{Binding ResolveConflictUseIncomingCommand}"
+                                                CommandParameter="{Binding SelectedBackupConflict}"
+                                                IsEnabled="{Binding CanResolveSelectedConflictUseIncoming}"
+                                                AutomationProperties.AutomationId="ConflictResolutionUseIncomingButton" />
+                                    </WrapPanel>
+                                </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
 
                         <WrapPanel Grid.Row="2"
                                    Classes="ActionButtons">
-                            <Button Content="{DynamicResource UseCurrentConflictVersion}"
-                                    Command="{Binding ResolveConflictUseCurrentCommand}"
-                                    CommandParameter="{Binding SelectedBackupConflict}"
-                                    IsEnabled="{Binding CanResolveSelectedConflictUseCurrent}"
-                                    AutomationProperties.AutomationId="ConflictResolutionUseCurrentButton" />
-                            <Button Content="{DynamicResource UseIncomingConflictVersion}"
-                                    Command="{Binding ResolveConflictUseIncomingCommand}"
-                                    CommandParameter="{Binding SelectedBackupConflict}"
-                                    IsEnabled="{Binding CanResolveSelectedConflictUseIncoming}"
-                                    AutomationProperties.AutomationId="ConflictResolutionUseIncomingButton" />
                             <Button Content="{DynamicResource ApplyConflictFieldResolution}"
+                                    IsVisible="{Binding SelectedBackupConflict.CanResolveByFields, FallbackValue=False}"
                                     Command="{Binding ResolveConflictUseFieldSelectionCommand}"
                                     CommandParameter="{Binding SelectedBackupConflict}"
                                     IsEnabled="{Binding CanResolveSelectedConflictByFields}"
@@ -278,6 +317,7 @@
                                     Command="{Binding RefreshBackupConflictsCommand}"
                                     AutomationProperties.AutomationId="ConflictResolutionRefreshButton" />
                             <Button Content="{DynamicResource FinishConflictResolution}"
+                                    IsVisible="{Binding !HasBackupConflictFiles}"
                                     Classes="PrimaryConflictAction"
                                     Command="{Binding CommitConflictResolutionCommand}"
                                     IsEnabled="{Binding CanCommitConflictResolution}"
