@@ -1070,6 +1070,19 @@
                                                                             <ComboBox ItemsSource="{Binding StatusFilters}" MinWidth="220" Margin="0,0,8,6" AutomationProperties.AutomationId="AllTasksStatusFilterComboBox"/>
                                                                         </WrapPanel>
                                                                     </StackPanel>
+                                                                    <StackPanel>
+                                                                        <TextBlock Classes="FilterPanelGroupTitle" Text="{DynamicResource AllTasksLeafDates}"/>
+                                                                        <ItemsControl ItemsSource="{Binding AllTasksTimeFilters}" AutomationProperties.AutomationId="AllTasksTimeFilters">
+                                                                            <ItemsControl.ItemsPanel>
+                                                                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                                                            </ItemsControl.ItemsPanel>
+                                                                            <ItemsControl.ItemTemplate>
+                                                                                <DataTemplate DataType="viewModel:UnlockedTimeFilter">
+                                                                                    <CheckBox Content="{Binding Title}" IsChecked="{Binding ShowTasks, Mode=TwoWay}" Margin="0,0,12,4"/>
+                                                                                </DataTemplate>
+                                                                            </ItemsControl.ItemTemplate>
+                                                                        </ItemsControl>
+                                                                    </StackPanel>
                                                                     <views:EmojiFilterCopyControl DataContext="{Binding EmojiFilterCopyPanels[0]}"/>
                                                                     <Button Classes="FilterPanelResetButton"
                                                                             ToolTip.Tip="{DynamicResource ResetFilters}"
