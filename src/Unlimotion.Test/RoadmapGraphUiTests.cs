@@ -2539,6 +2539,89 @@ public class RoadmapGraphUiTests
     }
 
     [Test]
+    public async Task RoadmapGraph_TouchPansAndPinchesWithoutChangingSelectionOrLinks()
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            await using var fixture = new MainWindowViewModelFixture();
+            var vm = fixture.MainWindowViewModelTest;
+            await vm.Connect();
+            vm.AllTasksMode = false;
+            vm.GraphMode = true;
+            var view = new MainControl { DataContext = vm };
+            var window = CreateWindow(view);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var graph = OpenRoadmapTabAndWaitForGraphControl(view)!;
+                var editor = WaitForAutomationControl<Control>(view, "RoadmapZoomBorder");
+                graph.IsRoadmapViewportToolbarExpanded = false;
+                graph.IsRoadmapMinimapExpanded = false;
+                Dispatcher.UIThread.RunJobs();
+                var node = WaitForTaskNode(graph, MainWindowViewModelFixture.RootTask2Id);
+                await ClickControlAsync(window, node);
+                var selection = GetSelectedRoadmapTaskIds(graph).ToArray();
+                await Assert.That(selection.Length).IsEqualTo(1);
+                var links = graph.RoadmapConnections.Count;
+                var origin = editor.TranslatePoint(default, window)!.Value;
+                var start = FindEmptyEditorPoint(window, editor, FindRoadmapNodeBorders(graph));
+                var zoom = editor.GetType().GetProperty("ViewportZoom")!;
+                var location = editor.GetType().GetProperty("ViewportLocation")!;
+                zoom.SetValue(editor, 1d);
+                location.SetValue(editor, new Point(0, 0));
+                var first = new Avalonia.Input.Pointer(11, PointerType.Touch, true);
+                var second = new Avalonia.Input.Pointer(12, PointerType.Touch, false);
+                var down = new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed);
+                var up = new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased);
+                void Press(IPointer pointer, Point at) => editor.RaiseEvent(
+                    new PointerPressedEventArgs(editor, pointer, window, at, 1, down, KeyModifiers.None, 1));
+                void Move(IPointer pointer, Point at) => editor.RaiseEvent(
+                    new PointerEventArgs(InputElement.PointerMovedEvent, editor, pointer, window, at, 2, down, KeyModifiers.None));
+                void Release(IPointer pointer, Point at) => editor.RaiseEvent(
+                    new PointerReleasedEventArgs(editor, pointer, window, at, 3, up, KeyModifiers.None, MouseButton.Left));
+
+                Press(first, start);
+                var anchor = start + new Vector(30, 20);
+                Move(first, anchor);
+                await AssertRoadmapViewportState(editor, 1, new Point(-30, -20));
+                Press(second, anchor + new Vector(100, 0));
+                Move(second, anchor + new Vector(200, 0));
+                var expected = new Point(-30, -20) + (anchor - origin) / 2;
+                await AssertRoadmapViewportState(editor, 2, expected);
+                Release(second, anchor + new Vector(200, 0));
+                Move(first, anchor + new Vector(20, 10));
+                Release(first, anchor + new Vector(20, 10));
+                await AssertRoadmapViewportState(editor, 2, expected - new Vector(10, 5));
+                await Assert.That(graph.IsRoadmapSelectionRectangleVisible).IsFalse();
+                await Assert.That(GetSelectedRoadmapTaskIds(graph)).IsEquivalentTo(selection);
+                await Assert.That(graph.RoadmapConnections.Count).IsEqualTo(links);
+                await Assert.That(first.Captured).IsNull();
+                await Assert.That(second.Captured).IsNull();
+
+                Press(first, start);
+                first.Capture(null);
+                Move(first, anchor);
+                await AssertRoadmapViewportState(editor, 2, expected - new Vector(10, 5));
+                Press(first, start);
+                Press(second, start + new Vector(100, 0));
+                Move(second, start + new Vector(300, 0));
+                await Assert.That((double)zoom.GetValue(editor)!).IsEqualTo(2d);
+                Move(second, start + new Vector(5, 0));
+                await Assert.That((double)zoom.GetValue(editor)!).IsEqualTo(0.1d);
+                Release(first, start);
+                Release(second, start + new Vector(5, 0));
+                await Assert.That(GetSelectedRoadmapTaskIds(graph)).IsEquivalentTo(selection);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Test]
     public async Task RoadmapGraph_RightDragOnEmptyCanvas_PansViewportWithSelection()
     {
         var session = HeadlessUnitTestSession.StartNew(typeof(App));

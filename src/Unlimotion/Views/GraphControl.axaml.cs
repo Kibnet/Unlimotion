@@ -129,12 +129,15 @@ namespace Unlimotion.Views
                 ClearPendingRoadmapDrag();
                 ClearPendingRoadmapPan();
                 ClearPendingRoadmapSelection();
+                CancelRoadmapTouches();
                 ClearRoadmapInlineTitleEditState();
                 roadmapCurrentTaskSubscription.Disposable = Disposable.Empty;
             };
             InitializeComponent();
             AddHandler(DragDrop.DropEvent, MainControl.Drop);
             AddHandler(DragDrop.DragOverEvent, MainControl.DragOver);
+            AddHandler(PointerPressedEvent, RoadmapTouchPressed, RoutingStrategies.Tunnel);
+            RoadmapEditor.PointerCaptureLost += (_, e) => roadmapTouches.Remove(e.Pointer);
             AddHandler(
                 PointerPressedEvent,
                 RoadmapInlineTitleText_OnPointerPressed,
@@ -311,6 +314,7 @@ namespace Unlimotion.Views
                 return;
             }
 
+            CancelRoadmapTouches();
             dc = newdc;
             disposableList.Dispose();
             disposableList.Disposables.Clear();
@@ -1862,7 +1866,7 @@ namespace Unlimotion.Views
 
         private async void InputElement_OnPointerMoved(object? sender, PointerEventArgs e)
         {
-            if (TryHandlePendingRoadmapPan(e))
+            if (TryMoveRoadmapTouch(e) || TryHandlePendingRoadmapPan(e))
             {
                 return;
             }
@@ -1910,6 +1914,13 @@ namespace Unlimotion.Views
 
         private void InputElement_OnPointerReleased(object? sender, PointerReleasedEventArgs e)
         {
+            if (roadmapTouches.Remove(e.Pointer))
+            {
+                e.Pointer.Capture(null);
+                e.Handled = true;
+                return;
+            }
+
             if (pendingRoadmapSelection != null &&
                 ReferenceEquals(e.Pointer, pendingRoadmapSelection.Pointer))
             {
