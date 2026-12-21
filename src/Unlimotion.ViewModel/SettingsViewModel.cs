@@ -401,7 +401,7 @@ public partial class SettingsViewModel : IDisposable
 
     public ObservableCollection<LanguageOption> LanguageOptions { get; } = new();
 
-    [AlsoNotifyFor(nameof(LanguageModeIndex))]
+    [AlsoNotifyFor(nameof(LanguageModeIndex), nameof(ConnectRepositoryLabel), nameof(SourceBusyStatusText))]
     public string LanguageMode
     {
         get => _localization.LanguageMode;
@@ -909,6 +909,16 @@ public partial class SettingsViewModel : IDisposable
     public SettingsConnectionState StorageConnectionState { get; private set; }
 
     public BackupStatusState BackupConnectionState { get; private set; }
+    public string ConnectRepositoryLabel => _localization.Get(RepositoryRetryLabel ?? "ConnectRepository");
+    [AlsoNotifyFor(nameof(ConnectRepositoryLabel))]
+    private string? RepositoryRetryLabel { get; set; }
+    internal bool CanRetryRepositoryList => RepositoryRetryLabel == "RetryRepositoryList";
+
+    internal void SetRepositoryConnectionError(string message, bool reloadOnly)
+    {
+        SetBackupConnectionState(BackupStatusState.Error, message);
+        RepositoryRetryLabel = reloadOnly ? "RetryRepositoryList" : "RetryRepositoryConnection";
+    }
 
     public string StorageStatusText { get; private set; } = string.Empty;
 
@@ -1132,6 +1142,7 @@ public partial class SettingsViewModel : IDisposable
 
     public void SetBackupConnectionState(BackupStatusState state, string? statusText = null)
     {
+        RepositoryRetryLabel = null;
         BackupConnectionState = state;
         IsBackupBusy = state is BackupStatusState.Connecting or BackupStatusState.Syncing;
         RefreshBackupStatusText(statusText);

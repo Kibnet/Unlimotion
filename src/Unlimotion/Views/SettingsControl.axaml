@@ -535,6 +535,7 @@
                         </Border>
 
                         <TextBlock Classes="StatusText"
+                                   IsVisible="{Binding !IsConnectingRepository}"
                                    Text="{Binding BackupStatusText}"
                                    AutomationProperties.AutomationId="BackupStatusText" />
 
@@ -558,7 +559,7 @@
                         </Border>
 
                         <WrapPanel Classes="ActionButtons">
-                            <Button Content="{DynamicResource ConnectRepository}"
+                            <Button Content="{Binding ConnectRepositoryLabel}"
                                     Command="{Binding CloneCommand}"
                                     IsEnabled="{Binding CanConnectRepository}"
                                     AutomationProperties.AutomationId="ConnectRepositoryButton" />

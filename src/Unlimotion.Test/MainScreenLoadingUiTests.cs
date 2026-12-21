@@ -787,6 +787,118 @@ public class MainScreenLoadingUiTests
     }
 
     [Test]
+    [Arguments(360)]
+    [Arguments(1000)]
+    public async Task RepositoryConnectionProgress_StaysVisibleUntilLocalListAndRetriesOnlyFailedStage(int width)
+    {
+        var builder = Environment.GetEnvironmentVariable("UNLIMOTION_RENDER_SETTINGS_ICON") == "1"
+            ? typeof(EmojiTitleTestAppBuilder) : typeof(App);
+        await using var session = SafeHeadlessUnitTestSession.StartNew(builder);
+        await session.DispatchAsync(async () =>
+        {
+            using var context = TestMainWindowContext.Create(TimeSpan.Zero);
+            var vm = context.MainWindowViewModel;
+            var settings = vm.Settings;
+            var screen = new MainScreen { DataContext = vm };
+            var window = CreateWindow(screen);
+            window.Width = width;
+            window.Show();
+            try
+            {
+                settings.GitBackupEnabled = true;
+                settings.GitRemoteUrl = "https://example.invalid/test.git";
+                settings.GitUserName = "fixture";
+                settings.GitPassword = "fixture";
+                var initial = new TaskCompletionSource<BackupRepositoryConnectPreview>();
+                var transfer = new TaskCompletionSource();
+                var load = new TaskCompletionSource();
+                var attempts = 0;
+                var transfers = 0;
+                var loads = 0;
+                var connection = new RepositoryConnection(settings,
+                    () => { attempts++; return initial.Task; },
+                    _ => { transfers++; return transfer.Task; },
+                    () => { loads++; return loads == 1 ? load.Task : Task.CompletedTask; },
+                    (_, _) => throw new InvalidOperationException(), () => throw new InvalidOperationException(),
+                    _ => { }, _ => { });
+                Task? pending = null;
+                settings.CloneCommand = settings.GuardSourceCommand(
+                    ReactiveUI.ReactiveCommand.Create(() => { pending = connection.StartAsync(); }),
+                    () => settings.CanConnectRepository);
+                vm.OpenSettings();
+                Dispatcher.UIThread.RunJobs();
+                var bar = FindControlByAutomationId<ProgressBar>(screen, "RepositoryConnectionProgress");
+                var panel = FindControlByAutomationId<Border>(screen, "SettingsBusyStatus");
+                var button = FindControlByAutomationId<Button>(screen, "ConnectRepositoryButton");
+                var originalLabel = button.Content?.ToString();
+                await PressConnect();
+                var first = pending!;
+                await CheckStage(RepositoryConnectionStage.Checking);
+                await connection.StartAsync();
+                await Assert.That(attempts).IsEqualTo(1);
+                initial.SetException(new IOException("Offline"));
+                await first;
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(settings.BackupConnectionState).IsEqualTo(BackupStatusState.Error);
+                await Assert.That(bar.IsEffectivelyVisible).IsFalse();
+                await Assert.That(settings.IsSourceMutationBlocked).IsFalse();
+                await Assert.That(settings.CanConnectRepository).IsTrue();
+                await Assert.That(button.IsEffectivelyEnabled).IsTrue();
+                await Assert.That(button.Content?.ToString()).IsNotEqualTo(originalLabel);
+                initial = new();
+                await PressConnect();
+                var retry = pending!;
+                initial.SetResult(new(BackupRepositoryConnectAction.PullExistingRepository, false, true, true, "local", "remote"));
+                await CheckStage(RepositoryConnectionStage.Receiving);
+                transfer.SetResult();
+                await CheckStage(RepositoryConnectionStage.Loading);
+                load.SetException(new IOException("Read failed"));
+                await retry;
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(settings.BackupConnectionState).IsEqualTo(BackupStatusState.Error);
+                await Assert.That(button.Content?.ToString()).IsEqualTo(
+                    Unlimotion.ViewModel.Localization.Localization.Get("RetryRepositoryList"));
+                await PressConnect();
+                await pending!;
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(attempts).IsEqualTo(2);
+                await Assert.That(transfers).IsEqualTo(1);
+                await Assert.That(loads).IsEqualTo(2);
+                await Assert.That(settings.BackupConnectionState).IsEqualTo(BackupStatusState.Connected);
+                await Assert.That(bar.IsEffectivelyVisible).IsFalse();
+                await Assert.That(settings.IsSourceMutationBlocked).IsFalse();
+
+                async Task PressConnect()
+                {
+                    window.UpdateLayout();
+                    button.BringIntoView();
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    await Assert.That(button.IsEffectivelyEnabled).IsTrue();
+                    var previous = pending;
+                    SaveConnectFrame(window, $"repository-{width}-{attempts}");
+                    Click(window, button);
+                    await Assert.That(ReferenceEquals(previous, pending)).IsFalse();
+                }
+
+                async Task CheckStage(RepositoryConnectionStage stage)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    await Assert.That(settings.ConnectionStage).IsEqualTo(stage);
+                    await Assert.That(panel.IsEffectivelyVisible && bar.IsEffectivelyVisible && bar.IsIndeterminate).IsTrue();
+                    await Assert.That(button.IsEffectivelyEnabled).IsFalse();
+                    await Assert.That(FindControlByAutomationId<TextBlock>(screen, "BackupStatusText").IsVisible).IsFalse();
+                    await Assert.That(AutomationProperties.GetName(panel)).IsEqualTo(settings.SourceBusyStatusText);
+                    await Assert.That(bar.Bounds.Width > 0 && bar.Bounds.Width <= width).IsTrue();
+                    SaveConnectFrame(window, $"repository-{width}-{stage}");
+                }
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Test]
     [Arguments(320, false, 1d)]
     [Arguments(680, true, 1.5d)]
     [Arguments(1440, true, 1d)]

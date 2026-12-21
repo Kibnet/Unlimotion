@@ -695,51 +695,16 @@ public partial class App : Application
             }
         });
 
-        settings.CloneCommand = ReactiveCommand.CreateFromTask(async () =>
-        {
-            var admission = settings.CaptureSourceAdmission();
-            try
-            {
-                var preview = await RunBackupOperationAsync(
-                    "PreviewGitRepositoryConnection",
-                    () => _backupService?.PreviewConnectRepository());
-                if (!settings.IsSourceAdmissionCurrent(admission)) return;
-                if (preview?.RequiresConfirmation == true)
-                {
-                    settings.SetBackupConnectionState(
-                        BackupStatusState.NotConfigured,
-                        L10n.Get("BackupMergeConfirmStatus"));
-
-                    if (_notificationManager == null)
-                    {
-                        _notificationManager?.ErrorToast(L10n.Get("BackupMergeConfirmationRequired"));
-                        return;
-                    }
-
-                    _notificationManager.Ask(
-                        L10n.Get("BackupMergeConfirmHeader"),
-                        L10n.Get("BackupMergeConfirmMessage"),
-                        () => { if (settings.IsSourceAdmissionCurrent(admission)) _ = ConnectBackupRepositoryAsync(settings, allowMergeWithNonEmptyRemote: true); },
-                        () => { if (settings.IsSourceAdmissionCurrent(admission)) settings.SetBackupConnectionState(BackupStatusState.NotConfigured, L10n.Get("RepositoryConnectCanceled")); });
-                    return;
-                }
-
-                await ConnectBackupRepositoryAsync(settings, allowMergeWithNonEmptyRemote: false);
-            }
-            catch (Exception ex)
-            {
-                if (!settings.IsSourceAdmissionCurrent(admission)) return;
-                settings.ReloadGitMetadata();
-                if (settings.IsConflictResolutionMode)
-                {
-                    EnterConflictResolutionMode(settings);
-                    return;
-                }
-
-                settings.SetBackupConnectionState(BackupStatusState.Error, L10n.Format("RepositoryConnectErrorStatus", ex.Message));
-                _notificationManager?.ErrorToast(L10n.Format("RepositoryConnectErrorToast", ex.Message));
-            }
-        });
+        var connection = new RepositoryConnection(settings,
+            () => RunBackupOperationAsync("PreviewGitRepositoryConnection", () => _backupService!.PreviewConnectRepository()),
+            allowMerge => RunBackupOperationAsync("ConnectGitRepository", () => _backupService!.ConnectRepository(allowMerge)),
+            () => ReloadCurrentTaskStorageAsync(settings),
+            (accept, cancel) => _notificationManager?.Ask(
+                L10n.Get("BackupMergeConfirmHeader"), L10n.Get("BackupMergeConfirmMessage"), accept, cancel),
+            () => EnterConflictResolutionMode(settings),
+            message => ShowBackupSuccessToast(settings, message),
+            message => _notificationManager?.ErrorToast(message));
+        settings.CloneCommand = ReactiveCommand.CreateFromTask(connection.StartAsync);
 
         settings.PullCommand = ReactiveCommand.CreateFromTask(async () =>
         {
@@ -1323,41 +1288,6 @@ public partial class App : Application
         finally
         {
             settings.IsTaskSpaceSwitching = false;
-        }
-    }
-
-    private async Task ConnectBackupRepositoryAsync(
-        SettingsViewModel settings,
-        bool allowMergeWithNonEmptyRemote)
-    {
-        settings.SetBackupConnectionState(BackupStatusState.Connecting, L10n.Get("ConnectingRepository"));
-        try
-        {
-            await RunBackupOperationAsync(
-                "ConnectGitRepository",
-                () => _backupService?.ConnectRepository(allowMergeWithNonEmptyRemote));
-            settings.ReloadGitMetadata();
-            if (settings.IsConflictResolutionMode)
-            {
-                EnterConflictResolutionMode(settings);
-                return;
-            }
-
-            await ReloadCurrentTaskStorageAsync(settings);
-            settings.SetBackupConnectionState(BackupStatusState.Connected, L10n.Get("RepositoryConnected"));
-            ShowBackupSuccessToast(settings, L10n.Get("RepositoryConnected"));
-        }
-        catch (Exception ex)
-        {
-            settings.ReloadGitMetadata();
-            if (settings.IsConflictResolutionMode)
-            {
-                EnterConflictResolutionMode(settings);
-                return;
-            }
-
-            settings.SetBackupConnectionState(BackupStatusState.Error, L10n.Format("RepositoryConnectErrorStatus", ex.Message));
-            _notificationManager?.ErrorToast(L10n.Format("RepositoryConnectErrorToast", ex.Message));
         }
     }
 

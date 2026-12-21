@@ -40,6 +40,71 @@ public sealed class BackupViaGitServiceTests : IDisposable
     }
 
     [Test]
+    public async System.Threading.Tasks.Task RepositoryConnection_HeldAndOfflineRemoteNeverStartsTransfer()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var url = $"http://127.0.0.1:{((System.Net.IPEndPoint)listener.LocalEndpoint).Port}/fixture.git";
+        var service = CreateService(CreateLocalTaskFolder(), url, out var config);
+        using var settings = new SettingsViewModel(config, service);
+        var errors = 0;
+        var transfers = 0;
+        var flow = new RepositoryConnection(settings,
+            () => System.Threading.Tasks.Task.Run(service.PreviewConnectRepository),
+            _ => { transfers++; return System.Threading.Tasks.Task.CompletedTask; },
+            () => System.Threading.Tasks.Task.CompletedTask, (_, _) => { }, () => { }, _ => { }, _ => errors++);
+        using var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var pending = flow.StartAsync();
+        using (var socket = await listener.AcceptTcpClientAsync(timeout.Token))
+        {
+            await Assert.That(settings.ConnectionStage).IsEqualTo(RepositoryConnectionStage.Checking);
+            await Assert.That(settings.IsSourceMutationBlocked).IsTrue();
+            await Assert.That(pending.IsCompleted).IsFalse();
+            listener.Stop();
+        }
+        await pending.WaitAsync(timeout.Token);
+        await Assert.That(settings.IsSourceMutationBlocked).IsFalse();
+        await Assert.That(settings.BackupConnectionState).IsEqualTo(BackupStatusState.Error);
+        await flow.StartAsync().WaitAsync(timeout.Token);
+        await Assert.That(errors).IsEqualTo(2);
+        await Assert.That(transfers).IsEqualTo(0);
+        await Assert.That(settings.ConnectionStage).IsEqualTo(RepositoryConnectionStage.None);
+    }
+
+    [Test]
+    public async System.Threading.Tasks.Task RepositoryConnection_MergeWaitsForCurrentConfirmation()
+    {
+        var local = CreateLocalTaskFolder();
+        var service = CreateService(local, CreateBareRemote(), out var config);
+        using var settings = new SettingsViewModel(config, service);
+        var plan = new BackupRepositoryConnectPreview(BackupRepositoryConnectAction.MergeNonEmptyLocalWithRemote,
+            true, true, true, local, "remote");
+        Action? accept = null, cancel = null;
+        var transfers = 0;
+        var flow = new RepositoryConnection(settings,
+            () => System.Threading.Tasks.Task.FromResult(plan),
+            allowMerge => { if (allowMerge) transfers++; return System.Threading.Tasks.Task.CompletedTask; },
+            () => System.Threading.Tasks.Task.CompletedTask,
+            (yes, no) => { accept = yes; cancel = no; }, () => { }, _ => { }, _ => { });
+        await flow.StartAsync();
+        await Assert.That(settings.IsSourceMutationBlocked).IsFalse();
+        await Assert.That(transfers).IsEqualTo(0);
+        cancel!();
+        accept!();
+        await Assert.That(transfers).IsEqualTo(0);
+        await flow.StartAsync();
+        var stale = accept!;
+        settings.IsTaskSpaceSwitching = true;
+        settings.IsTaskSpaceSwitching = false;
+        stale();
+        await Assert.That(transfers).IsEqualTo(0);
+        await flow.StartAsync();
+        accept!();
+        await Assert.That(transfers).IsEqualTo(1);
+        await Assert.That(settings.ConnectionStage).IsEqualTo(RepositoryConnectionStage.None);
+    }
+
+    [Test]
     public async System.Threading.Tasks.Task PreviewConnectRepository_ChoosesInitialPushForEmptyRemoteAndNonEmptyLocalFolder()
     {
         var localPath = CreateLocalTaskFolder();

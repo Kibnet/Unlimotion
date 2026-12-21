@@ -14,14 +14,33 @@ public partial class SettingsViewModel
     [AlsoNotifyFor(nameof(IsSourceMutationBlocked), nameof(CanEditSourceSettings), nameof(SourceBusyStatusText))]
     public bool IsTaskOutlinePasteInProgress { get; set; }
 
-    public bool IsSourceMutationBlocked => IsTaskDataLoading || IsTaskSpaceSwitching ||
+    [AlsoNotifyFor(nameof(IsConnectingRepository), nameof(IsSourceMutationBlocked), nameof(CanEditSourceSettings),
+        nameof(SourceBusyStatusText))]
+    public RepositoryConnectionStage ConnectionStage { get; internal set; }
+    public bool IsConnectingRepository => ConnectionStage != RepositoryConnectionStage.None;
+
+    private void OnConnectionStageChanged()
+    {
+        RefreshStorageSelectionState();
+        RefreshBackupActionAvailability();
+        _resetSshKeyStoragePathCommand.NotifyAvailabilityChanged();
+    }
+
+    public bool IsSourceMutationBlocked => IsConnectingRepository || IsTaskDataLoading || IsTaskSpaceSwitching ||
         IsStorageBusy || IsBackupBusy || IsTaskSpaceRecoveryRequired || IsTaskOutlinePasteInProgress;
     public bool CanEditSourceSettings => !IsSourceMutationBlocked;
     [AlsoNotifyFor(nameof(SourceBusyStatusText))]
     public string? SourceOperationStatusText { get; set; }
-    public string SourceBusyStatusText => SourceOperationStatusText ?? _localization.Get(IsTaskSpaceSwitching
-        ? "TaskSpaceSwitching" : IsBackupBusy ? "SyncingRepository" :
-        IsTaskDataLoading ? "LoadingTasks" : "SettingsSourceOperationInProgress");
+    public string SourceBusyStatusText => ConnectionStage switch
+    {
+        RepositoryConnectionStage.Checking => _localization.Get("ConnectingRepository"),
+        RepositoryConnectionStage.Receiving => _localization.Get("RepositoryReceiving"),
+        RepositoryConnectionStage.Sending => _localization.Get("RepositorySending"),
+        RepositoryConnectionStage.Loading => _localization.Get("RepositoryLoadingList"),
+        _ => SourceOperationStatusText ?? _localization.Get(IsTaskSpaceSwitching
+            ? "TaskSpaceSwitching" : IsBackupBusy ? "SyncingRepository" :
+            IsTaskDataLoading ? "LoadingTasks" : "SettingsSourceOperationInProgress")
+    };
 
     public SourceAdmissionContext CaptureSourceAdmission() => new(sourceAdmissionRevision,
         TaskStoragePath, ServerStorageUrl, GitRemoteName, GitRemoteUrl, GitBranch,
