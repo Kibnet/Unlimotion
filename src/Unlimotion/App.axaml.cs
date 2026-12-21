@@ -735,7 +735,6 @@ public partial class App : Application
                 }
 
                 settings.SetBackupConnectionState(BackupStatusState.Error, L10n.Format("PullErrorStatus", ex.Message));
-                LocalDiagnostics.Record(ErrorArea.Pull, ex);
                 _notificationManager?.ErrorToast(L10n.Format("PullErrorToast", ex.Message));
             }
         });
@@ -753,7 +752,6 @@ public partial class App : Application
             catch (Exception ex)
             {
                 settings.SetBackupConnectionState(BackupStatusState.Error, L10n.Format("PushErrorStatus", ex.Message));
-                LocalDiagnostics.Record(ErrorArea.Push, ex);
                 _notificationManager?.ErrorToast(L10n.Format("PushErrorToast", ex.Message));
             }
         });

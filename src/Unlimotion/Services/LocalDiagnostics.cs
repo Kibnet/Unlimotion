@@ -10,7 +10,7 @@ using Avalonia.Platform.Storage;
 namespace Unlimotion.Services;
 
 internal enum ErrorArea { Startup, Crash, Storage, Sync, Pull, Push, Conflict, Reactive, Connect }
-internal enum Failure { Access, Timeout, Network, Storage, Native, Format, State, Other }
+internal enum Failure { Access, Timeout, Network, Storage, Native, Format, State, Git, Other }
 
 internal interface IDiagnosticFile
 {
@@ -48,10 +48,15 @@ internal sealed class LocalDiagnostics(string defaultFolder, Action<string> save
 
     internal static void Record(ErrorArea area, Exception? error = null, bool immediate = false)
     {
-        if (Current is not { } journal || error is OperationCanceledException) return;
+        Current?.WriteEvent(area, error, immediate);
+    }
+
+    internal void WriteEvent(ErrorArea area, Exception? error, bool immediate = false)
+    {
+        if (error is OperationCanceledException) return;
         var line = Format(area, error);
-        if (immediate) journal.Append(line);
-        else _ = Task.Run(() => journal.Append(line));
+        if (immediate) Append(line);
+        else _ = Task.Run(() => Append(line));
     }
 
     internal static string Format(ErrorArea area, Exception? error)
@@ -64,6 +69,7 @@ internal sealed class LocalDiagnostics(string defaultFolder, Action<string> save
             IOException => Failure.Storage,
             DllNotFoundException or BadImageFormatException => Failure.Native,
             FormatException or System.Text.Json.JsonException => Failure.Format,
+            LibGit2Sharp.LibGit2SharpException => Failure.Git,
             InvalidOperationException => Failure.State,
             _ => Failure.Other
         };
