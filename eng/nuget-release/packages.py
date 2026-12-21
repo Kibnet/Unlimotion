@@ -23,15 +23,53 @@ def contents(archive):
             for entry in archive.infolist() if entry.filename != ".signature.p7s"}
 
 
-def public_copy(package_id, version):
+def public_copy(package_id, version, timeout=45):
     stem = f"{package_id.lower()}/{version.lower()}/{package_id.lower()}.{version.lower()}"
     try:
-        with urllib.request.urlopen(f"https://api.nuget.org/v3-flatcontainer/{stem}.nupkg", timeout=45) as r:
+        with urllib.request.urlopen(f"https://api.nuget.org/v3-flatcontainer/{stem}.nupkg", timeout=timeout) as r:
             return io.BytesIO(r.read())
     except urllib.error.HTTPError as error:
         if error.code == 404:
             return None
         raise
+
+
+def indexed(package_id, version, timeout):
+    url = f"https://api.nuget.org/v3-flatcontainer/{package_id.lower()}/index.json"
+    with urllib.request.urlopen(url, timeout=timeout) as response:
+        versions = json.load(response)["versions"]
+    require(isinstance(versions, list) and all(isinstance(v, str) for v in versions),
+            "Unexpected NuGet version index")
+    return version.lower() in (v.lower() for v in versions)
+
+
+def wait_for_public(package_id, version, budget=600):
+    """Only public verification may poll. Preflight must not mask failed reads."""
+    deadline = time.monotonic() + budget
+    remote = None
+    while time.monotonic() < deadline:
+        try:
+            timeout = min(45, max(1, deadline - time.monotonic()))
+            if remote is None:
+                remote = public_copy(package_id, version, timeout)
+                if remote is not None:
+                    continue
+            elif indexed(package_id, version, timeout):
+                return remote
+        except urllib.error.HTTPError as error:
+            if error.code not in (404, 408, 429, 500, 502, 503, 504):
+                raise
+        except (TimeoutError, ConnectionError):
+            pass
+        except urllib.error.URLError as error:
+            if not isinstance(error.reason, (TimeoutError, ConnectionError)):
+                raise
+        target = "package" if remote is None else "version index"
+        remaining = max(0, deadline - time.monotonic())
+        print(f"Waiting for NuGet {target}: {package_id} {version} ({remaining:.0f}s left)", flush=True)
+        time.sleep(min(10, remaining))
+    target = "package" if remote is None else "version index"
+    raise TimeoutError(f"NuGet {target} unavailable after {budget}s: {package_id} {version}")
 
 
 def main():
@@ -69,17 +107,14 @@ def main():
                     "deltacompressiondotnet": "1.1.0", "mono.cecil": "0.9.6.4", "splat": "2.0.0",
                     "squirrel.windows": "1.5.0", "topshelf": "4.0.3"}, "Legacy package contract changed")
             if args.mode != "validate":
-                for attempt in range(18 if args.mode == "public" else 1):
-                    remote = public_copy(package_id, version)
-                    if remote is not None:
-                        with zipfile.ZipFile(remote) as signed:
-                            require(contents(z) == contents(signed), f"Conflicting public copy of {path.name}")
-                        break
-                    if args.mode == "public" and attempt < 17:
-                        time.sleep(10)
+                remote = (wait_for_public(package_id, version) if args.mode == "public"
+                          else public_copy(package_id, version))
                 if remote is None:
                     require(args.mode == "preflight", f"Missing public package {path.name}")
                     to_push.append(path.name)
+                else:
+                    with zipfile.ZipFile(remote) as signed:
+                        require(contents(z) == contents(signed), f"Conflicting public copy of {path.name}")
             print(f"{args.mode}: {package_id} {version} ({tfm})")
     if args.mode == "preflight":
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
