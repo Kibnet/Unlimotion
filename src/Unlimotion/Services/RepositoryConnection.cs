@@ -36,8 +36,9 @@ internal sealed class RepositoryConnection(
         {
             plan = await preview();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            LocalDiagnostics.Record(ErrorArea.Connect, ex);
             if (settings.CaptureSourceAdmission() == admission) Fail();
             return;
         }
@@ -85,8 +86,9 @@ internal sealed class RepositoryConnection(
                 return;
             }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            LocalDiagnostics.Record(ErrorArea.Connect, ex);
             Fail();
             return;
         }
@@ -106,8 +108,9 @@ internal sealed class RepositoryConnection(
         {
             await reload();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            LocalDiagnostics.Record(ErrorArea.Storage, ex);
             var message = L10n.Get("RepositoryListLoadFailed");
             settings.SetRepositoryConnectionError(message, reloadOnly: true);
             _reloadOnly = settings.CaptureSourceAdmission();

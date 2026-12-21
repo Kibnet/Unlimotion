@@ -61,6 +61,7 @@ public class BackupViaGitService : IRemoteBackupService, ISshPublicKeyDirectoryR
     internal static object GitLock => LockObject;
     private readonly AsyncLocal<DiagnosticScope?> _diagnosticScope = new();
     public event Action<BackupOperationDiagnostic>? OperationDiagnostic;
+    internal LocalDiagnostics? Journal { get; set; } = LocalDiagnostics.Current;
 
     private readonly IConfiguration _configuration;
     private readonly INotificationManagerWrapper? _notificationManager;
@@ -685,7 +686,7 @@ public class BackupViaGitService : IRemoteBackupService, ISshPublicKeyDirectoryR
         }
     }
 
-    public void Push(string msg) => RunDiagnostic(() => PushCore(msg));
+    public void Push(string msg) => RunDiagnostic(() => PushCore(msg), ErrorArea.Push);
 
     private void PushCore(string msg)
     {
@@ -763,7 +764,7 @@ public class BackupViaGitService : IRemoteBackupService, ISshPublicKeyDirectoryR
         }
     }
 
-    public void Pull() => RunDiagnostic(() => PullCore());
+    public void Pull() => RunDiagnostic(() => PullCore(), ErrorArea.Pull);
 
     private void PullCore()
     {
@@ -773,7 +774,7 @@ public class BackupViaGitService : IRemoteBackupService, ISshPublicKeyDirectoryR
         }
     }
 
-    public void PullExistingRepository() => RunDiagnostic(() => PullExistingRepositoryCore());
+    public void PullExistingRepository() => RunDiagnostic(() => PullExistingRepositoryCore(), ErrorArea.Pull);
 
     private void PullExistingRepositoryCore()
     {
@@ -2903,7 +2904,7 @@ public class BackupViaGitService : IRemoteBackupService, ISshPublicKeyDirectoryR
         return null;
     }
 
-    private void RunDiagnostic(Action operation)
+    private void RunDiagnostic(Action operation, ErrorArea? area = null)
     {
         var settings = GetSettings();
         var sourceId = _taskSpaceOperation.Value?.SourceId ?? _activeSourceIdProvider?.Invoke() ?? "";
@@ -2920,15 +2921,17 @@ public class BackupViaGitService : IRemoteBackupService, ISshPublicKeyDirectoryR
             _diagnosticScope.Value = scope;
             PublishDiagnostic(new(sourceId, path, scope.OperationId, Started: true, SourceVersion: scope.SourceVersion));
         }
+        // The outer scope owns the result even when ConnectRepository calls Pull.
+        if (area != null) scope!.Transfer = area;
         try { operation(); }
         catch (OperationCanceledException)
         {
             MarkDiagnostic(BackupOperationResult.Cancelled, "Cancelled");
             throw;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            MarkDiagnostic(BackupOperationResult.Failed, "GitOperationFailed");
+            MarkDiagnostic(BackupOperationResult.Failed, "GitOperationFailed", ex);
             throw;
         }
         finally
@@ -2936,12 +2939,14 @@ public class BackupViaGitService : IRemoteBackupService, ISshPublicKeyDirectoryR
             if (outermost)
             {
                 _diagnosticScope.Value = null;
-                PublishDiagnostic(new(sourceId, path, scope!.OperationId, Started: false, scope.Result, scope.ErrorCode, scope.SourceVersion));
+                if (scope!.Result == BackupOperationResult.Failed && scope.Transfer is { } transfer)
+                    Journal?.WriteEvent(transfer, scope.Failure);
+                PublishDiagnostic(new(sourceId, path, scope.OperationId, Started: false, scope.Result, scope.ErrorCode, scope.SourceVersion));
             }
         }
     }
 
-    private void MarkDiagnostic(BackupOperationResult result, string code)
+    private void MarkDiagnostic(BackupOperationResult result, string code, Exception? failure = null)
     {
         var scope = _diagnosticScope.Value;
         if (scope == null || scope.Result == BackupOperationResult.Failed) return;
@@ -2949,6 +2954,7 @@ public class BackupViaGitService : IRemoteBackupService, ISshPublicKeyDirectoryR
         {
             scope.Result = result;
             scope.ErrorCode = code;
+            scope.Failure = failure;
         }
     }
 
@@ -2970,11 +2976,13 @@ public class BackupViaGitService : IRemoteBackupService, ISshPublicKeyDirectoryR
         public object? SourceVersion { get; } = sourceVersion;
         public BackupOperationResult Result { get; set; } = BackupOperationResult.Success;
         public string? ErrorCode { get; set; }
+        public ErrorArea? Transfer { get; set; }
+        public Exception? Failure { get; set; }
     }
 
     private void ShowUiError(string message, Exception? ex = null)
     {
-        MarkDiagnostic(BackupOperationResult.Failed, "GitOperationFailed");
+        MarkDiagnostic(BackupOperationResult.Failed, "GitOperationFailed", ex);
         if (ex == null)
         {
             Debug.WriteLine($"Git error: {message} at {DateTime.Now}");

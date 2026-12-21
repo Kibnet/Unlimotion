@@ -509,6 +509,7 @@ public partial class App : Application
 
                 settings.SetStorageConnectionState(SettingsConnectionState.Error);
                 var hint = OperatingSystem.IsAndroid() ? L10n.Get("AndroidAllFilesHint") : string.Empty;
+                LocalDiagnostics.Record(ErrorArea.Storage, ex);
                 _notificationManager?.ErrorToast(L10n.Format("ConnectStorageFailed", ex.Message, hint));
             }
             finally
@@ -564,6 +565,7 @@ public partial class App : Application
                 }
 
                 settings.SetBackupConnectionState(BackupStatusState.Error, L10n.Format("SyncErrorStatus", ex.Message));
+                LocalDiagnostics.Record(ErrorArea.Sync, ex);
                 _notificationManager?.ErrorToast(L10n.Format("SyncErrorToast", ex.Message));
             }
         });
@@ -691,6 +693,7 @@ public partial class App : Application
                 if (!settings.IsSourceAdmissionCurrent(admission)) return;
                 settings.SetStorageConnectionState(SettingsConnectionState.Error);
                 var hint = OperatingSystem.IsAndroid() ? L10n.Get("AndroidAllFilesHint") : string.Empty;
+                LocalDiagnostics.Record(ErrorArea.Storage, ex);
                 _notificationManager?.ErrorToast(L10n.Format("ConnectStorageFailed", ex.Message, hint));
             }
         });
@@ -953,6 +956,7 @@ public partial class App : Application
                 settings.SetBackupConnectionState(
                     BackupStatusState.Error,
                     L10n.Format("CommitConflictResolutionErrorStatus", ex.Message));
+                LocalDiagnostics.Record(ErrorArea.Conflict, ex);
                 _notificationManager?.ErrorToast(L10n.Format("CommitConflictResolutionErrorToast", ex.Message));
             }
         });
@@ -1079,6 +1083,7 @@ public partial class App : Application
             }
 
             settings.SetBackupConnectionState(BackupStatusState.Error, L10n.Format("ConflictResolveErrorStatus", ex.Message));
+            LocalDiagnostics.Record(ErrorArea.Conflict, ex);
             _notificationManager?.ErrorToast(L10n.Format("ConflictResolveErrorToast", ex.Message));
         }
     }
@@ -1120,6 +1125,7 @@ public partial class App : Application
             }
 
             settings.SetBackupConnectionState(BackupStatusState.Error, L10n.Format("ConflictResolveErrorStatus", ex.Message));
+            LocalDiagnostics.Record(ErrorArea.Conflict, ex);
             _notificationManager?.ErrorToast(L10n.Format("ConflictResolveErrorToast", ex.Message));
         }
     }
@@ -1226,6 +1232,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             RefreshTaskSpaces(settings);
+            LocalDiagnostics.Record(ErrorArea.Storage, ex);
             _notificationManager?.ErrorToast(L10n.Format("ConnectStorageFailed", ex.Message, string.Empty));
             return false;
         }
@@ -1283,6 +1290,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             RefreshTaskSpaces(settings);
+            LocalDiagnostics.Record(ErrorArea.Storage, ex);
             _notificationManager?.ErrorToast(L10n.Format("ConnectStorageFailed", ex.Message, string.Empty));
         }
         finally
@@ -1884,6 +1892,7 @@ public partial class App : Application
         {
             vm.Settings.SetStorageConnectionState(SettingsConnectionState.Error);
             var hint = OperatingSystem.IsAndroid() ? L10n.Get("AndroidAllFilesHint") : string.Empty;
+            LocalDiagnostics.Record(ErrorArea.Storage, ex);
             vm.ManagerWrapper?.ErrorToast(L10n.Format("ConnectStorageFailed", ex.Message, hint));
         }
 
@@ -2573,8 +2582,15 @@ public partial class App : Application
         Log("[App.Init] Scheduler job factory set");
     }
 
+    public static void RecordCrash(Exception? error) => LocalDiagnostics.Record(ErrorArea.Crash, error, immediate: true);
+
+    private static string DefaultDiagnosticFolder(string configPath) =>
+        Path.Combine(Path.GetDirectoryName(Path.GetFullPath(configPath))!, "Diagnostics");
+
     public static void Init(string configPath, UnlimotionClientOptions? clientOptions = null)
     {
+        if (!OperatingSystem.IsBrowser())
+            LocalDiagnostics.Current = new LocalDiagnostics(DefaultDiagnosticFolder(configPath), _ => { });
         var effectiveOptions = clientOptions ?? new UnlimotionClientOptions();
         _pendingConfigPath = configPath;
         _pendingClientOptions = effectiveOptions;
@@ -2599,6 +2615,12 @@ public partial class App : Application
             if (!TryLoadSettingsConfiguration(configPath))
             {
                 return;
+            }
+            if (!OperatingSystem.IsBrowser())
+            {
+                var folder = _configuration!.GetSection("Diagnostics").GetSection("Folder");
+                LocalDiagnostics.Current = new LocalDiagnostics(DefaultDiagnosticFolder(configPath),
+                    path => folder.Set(path), folder.Value);
             }
             Log("[App.Init] Configuration created");
 
@@ -2758,6 +2780,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
+            LocalDiagnostics.Record(ErrorArea.Startup, ex, immediate: true);
             Log($"[App.Init] ERROR: {ex}");
             throw;
         }
@@ -2889,6 +2912,7 @@ public partial class App : Application
 
     private static void HandleReactiveException(Exception ex)
     {
+        LocalDiagnostics.Record(ErrorArea.Reactive, ex);
         var notificationManager = (Current as App)?._notificationManager;
         if (notificationManager != null)
         {

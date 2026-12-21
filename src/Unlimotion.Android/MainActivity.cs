@@ -3,7 +3,6 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
 using Android.App;
@@ -12,7 +11,6 @@ using Android.Content.PM;
 using Android.OS;
 using Android.Provider;
 using Android.Runtime;
-using Android.Util;
 using Android.Views;
 using Android.Window;
 using Avalonia;
@@ -53,6 +51,7 @@ public class MainActivity : AvaloniaMainActivity
 
     private const string DefaultConfigName = "Settings.json";
     private const string TasksFolderName = "Tasks";
+    private const int DiagnosticFolderRequestCode = 4203;
     private const int OpenTaskFolderRequestCode = 4201;
     private const int ManageExternalStorageRequestCode = 4202;
     private static readonly object AppServicesGate = new();
@@ -173,6 +172,26 @@ public class MainActivity : AvaloniaMainActivity
             App.ConfigureUpdateService(new AndroidApplicationUpdateService(this));
 #endif
             Dialogs.PlatformOpenFolderDialogAsync = ShowOpenDocumentTreeAsync;
+            LocalDiagnostics.Pick = () => OpenDocumentTreeAsync(DiagnosticFolderRequestCode);
+            LocalDiagnostics.Open = folder =>
+            {
+                if (!folder.StartsWith("content://", StringComparison.Ordinal)) return Task.FromResult(false);
+                var tree = global::Android.Net.Uri.Parse(folder)!;
+                var directory = DocumentsContract.BuildDocumentUriUsingTree(tree, DocumentsContract.GetTreeDocumentId(tree));
+                var intent = new Intent(Intent.ActionView);
+                intent.SetDataAndType(directory, "vnd.android.document/directory");
+                intent.AddFlags(ActivityFlags.GrantReadUriPermission);
+                StartActivity(intent);
+                return Task.FromResult(true);
+            };
+            LocalDiagnostics.Share = report =>
+            {
+                var send = new Intent(Intent.ActionSend);
+                send.SetType("text/plain");
+                send.PutExtra(Intent.ExtraText, report);
+                StartActivity(Intent.CreateChooser(send, L10n.Get("DiagnosticsShare")));
+                return Task.FromResult(true);
+            };
         }
         catch (Exception ex)
         {
@@ -197,6 +216,9 @@ public class MainActivity : AvaloniaMainActivity
 
             var dataDir = ResolveDataDirectory(context);
             Directory.CreateDirectory(dataDir);
+            LocalDiagnostics.FileFor = folder => folder.StartsWith("content://", StringComparison.Ordinal)
+                ? new AndroidDiagnosticFile(folder) : new LocalDiagnostics.DiskFile(folder);
+            LocalDiagnostics.Current = new LocalDiagnostics(Path.Combine(dataDir, "Diagnostics"), _ => { });
 
             var tasksPath = Path.Combine(dataDir, TasksFolderName);
 
@@ -301,7 +323,7 @@ public class MainActivity : AvaloniaMainActivity
         return path;
     }
 
-    private Task<string?> OpenDocumentTreeAsync()
+    private Task<string?> OpenDocumentTreeAsync(int requestCode = OpenTaskFolderRequestCode)
     {
         var completion = new TaskCompletionSource<string?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -312,13 +334,14 @@ public class MainActivity : AvaloniaMainActivity
         try
         {
             var intent = new Intent(Intent.ActionOpenDocumentTree);
+            if (requestCode == DiagnosticFolderRequestCode) intent.PutExtra(Intent.ExtraLocalOnly, true);
             intent.AddFlags(
                 ActivityFlags.GrantReadUriPermission |
                 ActivityFlags.GrantWriteUriPermission |
                 ActivityFlags.GrantPersistableUriPermission |
                 ActivityFlags.GrantPrefixUriPermission);
 
-            StartActivityForResult(intent, OpenTaskFolderRequestCode);
+            StartActivityForResult(intent, requestCode);
         }
         catch (Exception ex)
         {
@@ -460,7 +483,7 @@ public class MainActivity : AvaloniaMainActivity
             return;
         }
 
-        if (requestCode != OpenTaskFolderRequestCode)
+        if (requestCode != OpenTaskFolderRequestCode && requestCode != DiagnosticFolderRequestCode)
         {
             return;
         }
@@ -478,6 +501,18 @@ public class MainActivity : AvaloniaMainActivity
         }
 
         var uri = data.Data;
+        if (requestCode == DiagnosticFolderRequestCode)
+        {
+            try
+            {
+                var flags = ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission;
+                ContentResolver!.TakePersistableUriPermission(uri, flags);
+                completion.TrySetResult(uri.ToString());
+            }
+            catch (Exception ex) { completion.TrySetException(ex); }
+            return;
+        }
+
         TryPersistFolderAccess(data, uri);
         completion.TrySetResult(TryResolveDocumentTreeToPath(uri));
     }
@@ -536,24 +571,7 @@ public class MainActivity : AvaloniaMainActivity
 
     internal static void WriteStartupError(Exception ex)
     {
-        try
-        {
-            Log.Error("Unlimotion", ex.ToString());
-            if (!TryWriteStartupErrorToDownloads(ex.ToString()))
-            {
-                var dir = global::Android.App.Application.Context.FilesDir;
-                if (dir == null)
-                {
-                    return;
-                }
-
-                var path = Path.Combine(dir.AbsolutePath, "startup-error.txt");
-                File.AppendAllText(path, ex + System.Environment.NewLine);
-            }
-        }
-        catch
-        {
-        }
+        LocalDiagnostics.Record(ErrorArea.Startup, ex, immediate: true);
     }
 
     private static bool _crashLoggingHooked;
@@ -570,70 +588,13 @@ public class MainActivity : AvaloniaMainActivity
         {
             if (args.ExceptionObject is Exception ex)
             {
-                WriteStartupError(ex);
+                App.RecordCrash(ex);
             }
         };
         AndroidEnvironment.UnhandledExceptionRaiser += (_, args) =>
         {
-            WriteStartupError(args.Exception);
+            App.RecordCrash(args.Exception);
         };
-    }
-
-    private static bool TryWriteStartupErrorToDownloads(string text)
-    {
-        try
-        {
-            if (!OperatingSystem.IsAndroidVersionAtLeast(29))
-            {
-                return false;
-            }
-
-            return TryWriteStartupErrorToDownloadsQ(text);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    [SupportedOSPlatform("android29.0")]
-    private static bool TryWriteStartupErrorToDownloadsQ(string text)
-    {
-        try
-        {
-            var resolver = global::Android.App.Application.Context.ContentResolver;
-            if (resolver == null)
-            {
-                return false;
-            }
-
-            var values = new ContentValues();
-            var timestamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss");
-            values.Put(MediaStore.IMediaColumns.DisplayName, $"unlimotion-startup-{timestamp}.txt");
-            values.Put(MediaStore.IMediaColumns.MimeType, "text/plain");
-            values.Put(MediaStore.IMediaColumns.RelativePath, global::Android.OS.Environment.DirectoryDownloads);
-
-            var uri = resolver.Insert(MediaStore.Downloads.ExternalContentUri, values);
-            if (uri == null)
-            {
-                return false;
-            }
-
-            using var stream = resolver.OpenOutputStream(uri);
-            if (stream == null)
-            {
-                return false;
-            }
-
-            using var writer = new StreamWriter(stream);
-            writer.Write(text);
-            writer.Flush();
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     private void EnsureGitSafeDirectory(string? directoryPath)

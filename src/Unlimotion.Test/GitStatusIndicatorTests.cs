@@ -374,6 +374,8 @@ public sealed class GitStatusIndicatorTests : IDisposable
     [Arguments("missing-remote")]
     [Arguments("missing-branch")]
     [Arguments("swallowed-push")]
+    [Arguments("swallowed-pull")]
+    [Arguments("swallowed-existing-pull")]
     [Arguments("nested-connect-pull")]
     [Arguments("nested-clone-connect")]
     [Arguments("exception")]
@@ -386,7 +388,7 @@ public sealed class GitStatusIndicatorTests : IDisposable
         {
             if (scenario != "missing-remote" && scenario != "missing-repository")
             {
-                repo.Network.Remotes.Add("origin", scenario == "swallowed-push" ? new Uri(Path.Combine(_root, "absent.git")).AbsoluteUri : new Uri(remote).AbsoluteUri);
+                repo.Network.Remotes.Add("origin", scenario.StartsWith("swallowed-", StringComparison.Ordinal) ? new Uri(Path.Combine(_root, "absent.git")).AbsoluteUri : new Uri(remote).AbsoluteUri);
                 if (scenario is "nested-connect-pull" or "nested-clone-connect")
                     repo.Network.Push(repo.Network.Remotes["origin"], repo.Head.CanonicalName + ":" + repo.Head.CanonicalName, new PushOptions());
             }
@@ -416,13 +418,17 @@ public sealed class GitStatusIndicatorTests : IDisposable
         }).Build();
         using var configLifetime = config as IDisposable;
         var service = new BackupViaGitService(config, activeSourceIdProvider: () => "A");
+        var journal = new LocalDiagnostics(Path.Combine(_root, "diagnostics"), _ => { });
+        service.Journal = journal;
         var events = new List<BackupOperationDiagnostic>();
         service.OperationDiagnostic += _ => throw new InvalidOperationException("subscriber error");
         service.OperationDiagnostic += events.Add;
         var threw = false;
         try
         {
-            if (scenario == "nested-connect-pull") service.ConnectRepository(false);
+            if (scenario == "swallowed-pull") service.Pull();
+            else if (scenario == "swallowed-existing-pull") service.PullExistingRepository();
+            else if (scenario == "nested-connect-pull") service.ConnectRepository(false);
             else if (scenario == "nested-clone-connect") service.CloneOrUpdateRepo();
             else if (scenario == "exception") service.ResolveConflict("", BackupConflictResolution.UseCurrent);
             else service.Push("test");
@@ -437,6 +443,17 @@ public sealed class GitStatusIndicatorTests : IDisposable
             scenario == "nested-clone-connect" ? BackupOperationResult.Success : BackupOperationResult.Failed;
         await Assert.That(events[1].Result).IsEqualTo(expected);
         await Assert.That(events[1].SourceId).IsEqualTo("A");
+        if (expected == BackupOperationResult.Failed && scenario != "exception")
+        {
+            await Assert.That(await TestHelpers.WaitUntilAsync(
+                () => journal.Preview().Length > 0, TimeSpan.FromSeconds(5))).IsTrue();
+            var lines = journal.Preview().Split('\n');
+            await Assert.That(lines.Length).IsEqualTo(2);
+            var area = scenario.Contains("pull", StringComparison.Ordinal) ? "Pull" : "Push";
+            await Assert.That(lines[1].Split(' ')[1]).IsEqualTo(area);
+            await Assert.That(lines[1].Contains("absent.git")).IsFalse();
+        }
+        else await Assert.That(journal.Preview()).IsEqualTo("");
     }
 
     [Test]

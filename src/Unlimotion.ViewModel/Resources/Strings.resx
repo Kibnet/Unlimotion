@@ -722,4 +722,15 @@ ID: {1}</value></data>
   <data name="QuickCreateStale" xml:space="preserve"><value>Tasks changed. Close this form and choose the parent again.</value></data>
   <data name="QuickCreateFailed" xml:space="preserve"><value>Could not confirm creation. Check your tasks before trying again.</value></data>
   <data name="WrapTaskTitles" xml:space="preserve"><value>Wrap task titles in lists</value></data>
+  <data name="DiagnosticsTitle" xml:space="preserve"><value>Error diagnostics</value></data>
+  <data name="DiagnosticsHint" xml:space="preserve"><value>The log records the time and type of the last 200 errors. Choose a local folder outside repositories and cloud sync.</value></data>
+  <data name="DiagnosticsPick" xml:space="preserve"><value>Choose folder</value></data>
+  <data name="DiagnosticsReset" xml:space="preserve"><value>Use default folder</value></data>
+  <data name="DiagnosticsPrivate" xml:space="preserve"><value>The log is private. Choose a different folder for new entries to open it in a file manager.</value></data>
+  <data name="DiagnosticsPreview" xml:space="preserve"><value>Preview report</value></data>
+  <data name="DiagnosticsConsent" xml:space="preserve"><value>Up to 20 recent events. Review the text and choose a recipient in another app.</value></data>
+  <data name="DiagnosticsShare" xml:space="preserve"><value>Share report…</value></data>
+  <data name="DiagnosticsFailed" xml:space="preserve"><value>Cannot read or write the log. Check folder permissions.</value></data>
+  <data name="DiagnosticsEmpty" xml:space="preserve"><value>No events yet.</value></data>
+  <data name="DiagnosticsShareFailed" xml:space="preserve"><value>Cannot open a sharing app. Copy the report manually.</value></data>
 </root>
