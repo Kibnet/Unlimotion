@@ -376,6 +376,110 @@ public class MainControlResetFiltersUiTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AllTasksTimeFilter_KeepsPathsToMatchingLeavesAndResetsIndependently(bool compact)
+    {
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
+        await session.DispatchAsync(async () =>
+        {
+            await using var fixture = new MainWindowViewModelFixture();
+            var vm = fixture.MainWindowViewModelTest;
+            vm.CompactStartupRootProjection = compact;
+            await vm.Connect();
+            var tasks = vm.taskRepository!.Tasks.Items.ToDictionary(t => t.Id);
+            var shared = tasks[MainWindowViewModelFixture.SubTask22Id];
+            var blocked = tasks[MainWindowViewModelFixture.BlockedTask5Id];
+            shared.PlannedEndDateTime = DateTime.Today.AddDays(-1);
+            blocked.PlannedEndDateTime = DateTime.Today;
+            tasks[MainWindowViewModelFixture.RootTask4Id].PlannedEndDateTime = DateTime.Today.AddDays(-1);
+            var future = tasks[MainWindowViewModelFixture.SubTask41Id];
+            future.PlannedBeginDateTime = DateTime.Today.AddDays(2);
+            var view = new MainControl { DataContext = vm };
+            var window = CreateWindow(view);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                SelectTab(view, 0);
+                OpenFilterPanelAndFindResetButton(view, "AllTasksFiltersButton", "AllTasksResetFiltersButton");
+                var panel = (Control)((Flyout)FindControlByAutomationId<DropDownButton>(view, "AllTasksFiltersButton").Flyout!).Content!;
+                var dates = FindControlInDetachedContent<ItemsControl>(panel, "AllTasksTimeFilters")!;
+                var filters = dates.ItemsSource!.Cast<UnlockedTimeFilter>().ToArray();
+                var overdue = dates.GetVisualDescendants().OfType<CheckBox>()
+                    .Single(c => c.DataContext is UnlockedTimeFilter { ResourceKey: "UnlockedTimeFilterOverdue" });
+                await ClickControlAsync(window, overdue);
+                await Assert.That(overdue.IsChecked).IsTrue();
+                HideFilterPanel(view, "AllTasksFiltersButton");
+                bool HasRoot(string id) => vm.CurrentAllTasksItems.Any(w => w.TaskItem.Id == id);
+                void Enable(string name)
+                {
+                    filters.Single(f => f.ResourceKey == "UnlockedTimeFilter" + name).ShowTasks = true;
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                await Assert.That(HasRoot(MainWindowViewModelFixture.RootTask4Id)).IsFalse();
+                foreach (var id in new[] { MainWindowViewModelFixture.RootTask2Id, MainWindowViewModelFixture.RootTask3Id })
+                {
+                    var path = vm.CurrentAllTasksItems.Single(w => w.TaskItem.Id == id);
+                    path.IsExpanded = true;
+                    await Assert.That(path.SubTasks.Single().TaskItem.Id).IsEqualTo(shared.Id);
+                }
+                await Assert.That(HasRoot(blocked.Id)).IsFalse();
+                Enable("Urgent");
+                await Assert.That(blocked.IsCanBeCompleted).IsFalse();
+                await Assert.That(HasRoot(blocked.Id)).IsTrue();
+                await Assert.That(vm.UnlockedTimeFilters.Any(f => f.ShowTasks)).IsFalse();
+                var sibling = await vm.taskRepository.AddChild(tasks[MainWindowViewModelFixture.RootTask2Id]);
+                Dispatcher.UIThread.RunJobs();
+                var branch = vm.CurrentAllTasksItems.Single(w => w.TaskItem.Id == MainWindowViewModelFixture.RootTask2Id);
+                await Assert.That(branch.SubTasks.Single().TaskItem.Id).IsEqualTo(shared.Id);
+                var owner = Environment.CurrentManagedThreadId;
+                var wrongThread = false;
+                ((System.Collections.Specialized.INotifyCollectionChanged)branch.SubTasks).CollectionChanged +=
+                    (_, _) => wrongThread |= Environment.CurrentManagedThreadId != owner;
+                await Task.Run(() => sibling.PlannedEndDateTime = DateTime.Today.AddDays(-1));
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(wrongThread).IsFalse();
+                await Assert.That(branch.SubTasks.Count).IsEqualTo(2);
+                sibling.PlannedEndDateTime = null;
+                sibling.PlannedBeginDateTime = DateTime.Today;
+                sibling.PlannedEndDateTime = DateTime.Today.AddDays(1);
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(branch.SubTasks.Count).IsEqualTo(1);
+                Enable("Today");
+                await Assert.That(branch.SubTasks.Count).IsEqualTo(2);
+                sibling.PlannedBeginDateTime = null;
+                shared.PlannedEndDateTime = null;
+                sibling.PlannedEndDateTime = DateTime.Today;
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(branch.SubTasks.Single().TaskItem.Id).IsEqualTo(sibling.Id);
+                sibling.PlannedEndDateTime = null;
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(HasRoot(MainWindowViewModelFixture.RootTask2Id)).IsFalse();
+                Enable("Future");
+                await Assert.That(HasRoot(MainWindowViewModelFixture.RootTask4Id)).IsTrue();
+                Enable("Unplanned");
+                await Assert.That(HasRoot(MainWindowViewModelFixture.RootTask2Id)).IsTrue();
+
+                vm.UnlockedTimeFilters[0].ShowTasks = true;
+                ((NotificationManagerWrapperMock)vm.ManagerWrapper).AskResult = true;
+                var reset = OpenFilterPanelAndFindResetButton(view, "AllTasksFiltersButton", "AllTasksResetFiltersButton");
+                await ClickControlAsync(window, reset);
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(filters.Any(f => f.ShowTasks)).IsFalse();
+                await Assert.That(vm.UnlockedTimeFilters[0].ShowTasks).IsTrue();
+                await Assert.That(HasRoot(MainWindowViewModelFixture.RootTask1Id)).IsTrue();
+            }
+            finally
+            {
+                await DrainUiThrottlesAsync();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Test]
     public async Task AllTasksResetFilters_AfterConfirmation_ResetsOnlyAllTasksFiltersToDefaults()
     {
         await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));

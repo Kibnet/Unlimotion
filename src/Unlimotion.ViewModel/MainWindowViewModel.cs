@@ -293,7 +293,7 @@ namespace Unlimotion.ViewModel
             LastCreatedDateFilter.CurrentOption = DateFilterDefinition.FindById(lastCreatedDateFilterId);
             LastUpdatedDateFilter.CurrentOption = DateFilterDefinition.FindById(lastUpdatedDateFilterId);
 
-            foreach (var filter in UnlockedTimeFilters)
+            foreach (var filter in UnlockedTimeFilters.Concat(AllTasksTimeFilters))
             {
                 filter.RefreshLocalization();
             }
@@ -754,6 +754,57 @@ namespace Unlimotion.ViewModel
                     return (Func<TaskItemViewModel, bool>)Predicate;
                 });
 
+        private static IObservable<UnlockedTimeFilter[]> ObserveTimeSelection(
+            ReadOnlyObservableCollection<UnlockedTimeFilter> filters) =>
+            filters.ToObservableChangeSet()
+                .AutoRefreshOnObservable(filter => filter.WhenAnyValue(f => f.ShowTasks))
+                .ToCollection()
+                .Select(items => items.Where(f => f.ShowTasks).ToArray());
+
+        private static bool MatchesTime(TaskItemViewModel task, UnlockedTimeFilter[] selected) =>
+            selected.Length == 0 || selected.Any(filter => filter.Predicate(task));
+
+        private static IObservable<Func<TaskItemViewModel, bool>> ObserveTimePaths(
+            SourceCache<TaskItemViewModel, string> tasks, UnlockedTimeFilter[] selected,
+            IObservable<Func<TaskItemViewModel, bool>> status, IObservable<Func<TaskItemViewModel, bool>> emoji)
+        {
+            return tasks.Connect(suppressEmptyChangeSets: false)
+                .AutoRefreshOnObservable(task => task.WhenAnyValue(t => t.PlannedBeginDateTime,
+                        t => t.PlannedEndDateTime, t => t.Status, t => t.GetAllEmoji, t => t.Title)
+                    .Skip(1).Select(_ => Unit.Default)
+                    .Merge(Observable.FromEventPattern<NotifyCollectionChangedEventHandler, NotifyCollectionChangedEventArgs>(
+                        h => task.Contains.CollectionChanged += h, h => task.Contains.CollectionChanged -= h)
+                        .Select(_ => Unit.Default)))
+                .CombineLatest(status, emoji, (_, matchesStatus, matchesEmoji) =>
+                {
+                    var visible = new HashSet<string>(StringComparer.Ordinal);
+                    var pending = new Stack<string>();
+                    var parents = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+                    foreach (var task in tasks.Items)
+                    {
+                        if (!matchesStatus(task) || !matchesEmoji(task)) continue;
+                        if (task.Contains.Count == 0 && MatchesTime(task, selected))
+                            pending.Push(task.Id);
+                        foreach (var child in task.Contains)
+                        {
+                            if (!parents.TryGetValue(child, out var ids))
+                                parents[child] = ids = new List<string>();
+                            ids.Add(task.Id);
+                        }
+                    }
+
+                    // A shared leaf must retain every path. Visit each node once
+                    // even if the source contains cyclic links.
+                    while (pending.TryPop(out var id))
+                    {
+                        if (!visible.Add(id) || !parents.TryGetValue(id, out var ids)) continue;
+                        foreach (var parent in ids) pending.Push(parent);
+                    }
+
+                    return new Func<TaskItemViewModel, bool>(task => visible.Contains(task.Id));
+                });
+        }
+
         private int connectionInProgress;
 
         public Task Connect() => ConnectCore(null, storageAlreadyInitialized: false);
@@ -1078,20 +1129,18 @@ namespace Unlimotion.ViewModel
                     return (Func<TaskItemViewModel, bool>)Predicate;
                 });
 
-            var unlockedTimeFilter = UnlockedTimeFilters.ToObservableChangeSet()
-                .AutoRefreshOnObservable(filter => filter.WhenAnyValue(e => e.ShowTasks))
-                .ToCollection()
-                .Select(filter =>
-                {
-                    bool Predicate(TaskItemViewModel task)
-                    {
-                        return UnlockedTimeFilter.IsUnlocked(task) &&
-                               (filter.All(e => !e.ShowTasks) ||
-                                filter.Where(e => e.ShowTasks).Any(item => item.Predicate(task)));
-                    }
+            var unlockedTimeFilter = ObserveTimeSelection(UnlockedTimeFilters)
+                .Select(selected => new Func<TaskItemViewModel, bool>(task =>
+                    UnlockedTimeFilter.IsUnlocked(task) && MatchesTime(task, selected)));
 
-                    return (Func<TaskItemViewModel, bool>)Predicate;
-                });
+            // One shared projection for all tree levels. Do not subscribe to the
+            // entire graph on startup or keep tracking it after a reset.
+            var timePaths = ObserveTimeSelection(AllTasksTimeFilters)
+                .Select(selected => selected.Length == 0
+                    ? Observable.Return<Func<TaskItemViewModel, bool>>(static _ => true)
+                    : ObserveTimePaths(taskRepository.Tasks, selected, allTasksStatusFilter, emojiExcludeFilter))
+                .Switch();
+            var allTasksTimeFilter = new System.Reactive.Subjects.ReplaySubject<Func<TaskItemViewModel, bool>>(1);
 
             var durationFilter = DurationFilters.ToObservableChangeSet()
                 .AutoRefreshOnObservable(filter => filter.WhenAnyValue(e => e.ShowTasks))
@@ -1273,13 +1322,14 @@ namespace Unlimotion.ViewModel
                 RemoveAction = RemoveTask,
                 GetBreadScrumbs = BredScrumbsAlgorithms.WrapperParent,
                 SortComparer = sortObservable,
-                Filter = new() { allTasksStatusFilter, emojiExcludeFilter },
+                Filter = new() { allTasksStatusFilter, emojiExcludeFilter, allTasksTimeFilter },
                 DeferRemoveCommand = deferRemoveCommand
             }, "AllTasksTree");
 
             var sharedRootActions = CompactStartupRootProjection ? CreateRootActions(deferRemoveCommand: true) : null;
             var rootCandidates = ObserveRootTaskChanges(taskRepository.Tasks.Connect(), CompactStartupRootProjection)
-                .Filter(allTasksStatusFilter);
+                .Filter(allTasksStatusFilter)
+                .Filter(allTasksTimeFilter);
             // Apply one query snapshot on Android. Clearing text before the separate
             // mode timer fires would briefly create a root wrapper for every child.
             var filteredRoots = CompactStartupRootProjection
@@ -1300,9 +1350,18 @@ namespace Unlimotion.ViewModel
                 ? StartupTaskPage.ResetThreshold : 1;
             await BindRootProjectionOnOwner(ownerThreadId =>
             {
+                // Expanded branches subscribe directly. Deliver the shared predicate
+                // on their owner thread even when a file reload changed the dates.
+                var ownerScheduler = RootUiDeliveryScheduler ?? RxSchedulers.MainThreadScheduler;
+                (ownerThreadId == null
+                    ? timePaths
+                    : DeliverRootProjection(timePaths, ownerScheduler, ownerThreadId.Value))
+                    .Subscribe(allTasksTimeFilter)
+                    .AddToDispose(connectionDisposableList);
+                allTasksTimeFilter.AddToDispose(connectionDisposableList);
                 (ownerThreadId == null
                     ? rootChanges.ObserveOn(CurrentThreadScheduler.Instance)
-                    : DeliverRootProjection(rootChanges, RootUiDeliveryScheduler ?? RxSchedulers.MainThreadScheduler, ownerThreadId.Value, RootDeliveryTrace))
+                    : DeliverRootProjection(rootChanges, ownerScheduler, ownerThreadId.Value, RootDeliveryTrace))
                     .Bind(rootItems, new SortedObservableCollectionAdaptor<TaskWrapperViewModel, string>(resetThreshold))
                     .Subscribe(changes =>
                     {
@@ -2211,6 +2270,7 @@ namespace Unlimotion.ViewModel
         {
             ResetSearchFilter();
             ResetEmojiFilters();
+            ResetToggleFilters(AllTasksTimeFilters);
             ResetCompletionVisibilityFilters(AllTasksStatusFilterSettingsSection, StatusFilters);
         }
 
@@ -3581,6 +3641,7 @@ namespace Unlimotion.ViewModel
 
         public EmojiFilter AllEmojiExcludeFilter { get; } = new() { Emoji = "", Title = "All", ShowTasks = false, SortText = "\u0000" };
 
+        public ReadOnlyObservableCollection<UnlockedTimeFilter> AllTasksTimeFilters { get; } = UnlockedTimeFilter.GetDefinitions();
         public ReadOnlyObservableCollection<UnlockedTimeFilter> UnlockedTimeFilters { get; set; } = UnlockedTimeFilter.GetDefinitions();
         public ReadOnlyObservableCollection<DurationFilter> DurationFilters { get; set; } = DurationFilter.GetDefinitions();
         public ReadOnlyObservableCollection<TaskStatusFilter> StatusFilters { get; set; } = TaskStatusFilter.GetDefinitions();

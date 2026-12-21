@@ -171,6 +171,7 @@
   <data name="FilterDate" xml:space="preserve"><value>Date</value></data>
   <data name="FilterState" xml:space="preserve"><value>State</value></data>
   <data name="FilterTags" xml:space="preserve"><value>Emoji</value></data>
+  <data name="AllTasksLeafDates" xml:space="preserve"><value>Dates for tasks without subtasks</value></data>
   <data name="FilterTiming" xml:space="preserve"><value>Timing</value></data>
   <data name="FilterSort" xml:space="preserve"><value>Sort</value></data>
   <data name="NoRelationCandidates" xml:space="preserve"><value>No available tasks for this relation.</value></data>
