@@ -656,6 +656,36 @@
                     </StackPanel>
                 </StackPanel>
             </Border>
+
+            <Border Classes="SettingsSection" x:Name="DiagnosticSection">
+                <StackPanel>
+                    <TextBlock Classes="SectionTitle" Text="{DynamicResource DiagnosticsTitle}" />
+                    <TextBlock Classes="SectionHint" Text="{DynamicResource DiagnosticsHint}" />
+                    <TextBlock x:Name="DiagnosticLocation" TextWrapping="Wrap" />
+                    <WrapPanel Classes="ActionButtons">
+                        <Button Content="{DynamicResource DiagnosticsPick}" AutomationProperties.AutomationId="DiagnosticsPick"
+                                Click="PickDiagnosticFolder" />
+                        <Button x:Name="DiagnosticOpen" Content="{DynamicResource SettingsRecoveryOpenFolder}"
+                                AutomationProperties.AutomationId="DiagnosticsOpen" Click="OpenDiagnosticFolder" />
+                        <Button x:Name="DiagnosticReset" Content="{DynamicResource DiagnosticsReset}"
+                                AutomationProperties.AutomationId="DiagnosticsReset" Click="ResetDiagnosticFolder" />
+                    </WrapPanel>
+                    <Button Content="{DynamicResource DiagnosticsPreview}" AutomationProperties.AutomationId="DiagnosticsPreview"
+                            Click="PreviewDiagnosticReport" />
+                    <TextBlock Classes="StatusText" x:Name="DiagnosticStatus" TextWrapping="Wrap" />
+                    <StackPanel x:Name="DiagnosticPreview" Spacing="8" IsVisible="False">
+                        <TextBlock Classes="SectionHint" Text="{DynamicResource DiagnosticsConsent}" />
+                        <TextBox x:Name="DiagnosticReport" AutomationProperties.AutomationId="DiagnosticsReport"
+                                 IsReadOnly="True" TextWrapping="Wrap" MaxHeight="180" AcceptsReturn="True" />
+                        <WrapPanel Classes="ActionButtons">
+                            <Button Content="{DynamicResource DiagnosticsShare}" AutomationProperties.AutomationId="DiagnosticsShare"
+                                    Click="ShareDiagnosticReport" />
+                            <Button Content="{DynamicResource Cancel}" AutomationProperties.AutomationId="DiagnosticsCancel"
+                                    Click="CancelDiagnosticReport" />
+                        </WrapPanel>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

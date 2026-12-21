@@ -722,4 +722,15 @@ ID: {1}</value></data>
   <data name="QuickCreateStale" xml:space="preserve"><value>Задачи изменились. Закройте форму и выберите родителя заново.</value></data>
   <data name="QuickCreateFailed" xml:space="preserve"><value>Не удалось подтвердить создание. Проверьте список перед повтором.</value></data>
   <data name="WrapTaskTitles" xml:space="preserve"><value>Переносить названия задач в списках</value></data>
+  <data name="DiagnosticsTitle" xml:space="preserve"><value>Диагностика ошибок</value></data>
+  <data name="DiagnosticsHint" xml:space="preserve"><value>В журнале сохраняются время и тип последних 200 ошибок. Выберите локальную папку вне репозитория и облачной синхронизации.</value></data>
+  <data name="DiagnosticsPick" xml:space="preserve"><value>Выбрать папку</value></data>
+  <data name="DiagnosticsReset" xml:space="preserve"><value>Вернуть стандартную папку</value></data>
+  <data name="DiagnosticsPrivate" xml:space="preserve"><value>Журнал в закрытой папке приложения. Чтобы открыть папку в проводнике, выберите другую для новых записей.</value></data>
+  <data name="DiagnosticsPreview" xml:space="preserve"><value>Посмотреть отчёт</value></data>
+  <data name="DiagnosticsConsent" xml:space="preserve"><value>До 20 последних событий. Проверьте текст и выберите получателя в другом приложении.</value></data>
+  <data name="DiagnosticsShare" xml:space="preserve"><value>Поделиться отчётом…</value></data>
+  <data name="DiagnosticsFailed" xml:space="preserve"><value>Не удалось прочитать или записать журнал. Проверьте доступ к папке.</value></data>
+  <data name="DiagnosticsEmpty" xml:space="preserve"><value>Записей пока нет.</value></data>
+  <data name="DiagnosticsShareFailed" xml:space="preserve"><value>Не удалось открыть приложение для отправки. Скопируйте текст отчёта вручную.</value></data>
 </root>

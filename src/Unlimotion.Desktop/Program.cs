@@ -79,6 +79,8 @@ namespace Unlimotion.Desktop
 #endif
             }
 
+            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+                App.RecordCrash(e.ExceptionObject as Exception);
             App.Init(
                 configPath,
                 new UnlimotionClientOptions

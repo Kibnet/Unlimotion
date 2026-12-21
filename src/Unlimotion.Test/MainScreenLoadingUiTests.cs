@@ -789,6 +789,83 @@ public class MainScreenLoadingUiTests
     [Test]
     [Arguments(360)]
     [Arguments(1000)]
+    public async Task Diagnostics_OnlySharesReviewedTextAndSupportsFolderChanges(int width)
+    {
+        var builder = Environment.GetEnvironmentVariable("UNLIMOTION_RENDER_SETTINGS_ICON") == "1"
+            ? typeof(EmojiTitleTestAppBuilder) : typeof(App);
+        await using var session = SafeHeadlessUnitTestSession.StartNew(builder);
+        await session.DispatchAsync(async () =>
+        {
+            using var context = TestMainWindowContext.Create(TimeSpan.Zero);
+            var root = Directory.CreateTempSubdirectory();
+            var folder = Path.Combine(root.FullName, "selected");
+            string? picked = null, saved = null, opened = null, shared = null;
+            var journal = new LocalDiagnostics(root.FullName, value => saved = value);
+            var view = new SettingsControl
+            {
+                Diagnostics = journal,
+                DataContext = context.MainWindowViewModel.Settings,
+                PickFolder = () => Task.FromResult(picked),
+                OpenFolder = value => { opened = value; return Task.FromResult(true); },
+                ShareReport = value => { shared = value; return Task.FromResult(true); }
+            };
+            var window = CreateWindow(view);
+            window.Width = width;
+            window.Show();
+            try
+            {
+                var report = FindControlByAutomationId<TextBox>(view, "DiagnosticsReport");
+                await Press("Preview");
+                await Assert.That(report.IsEffectivelyVisible).IsFalse();
+                await Press("Pick");
+                await Assert.That(saved).IsNull();
+                picked = folder;
+                await Press("Pick");
+                await Assert.That(saved).IsEqualTo(folder);
+                await Press("Open");
+                await Assert.That(opened).IsEqualTo(folder);
+                journal.Append(LocalDiagnostics.Format(ErrorArea.Connect, new TimeoutException("secret")));
+                await Press("Preview");
+                await Assert.That(report.IsEffectivelyVisible).IsTrue();
+                await Assert.That(report.IsReadOnly).IsTrue();
+                await Assert.That(report.Text!).Contains("Connect Timeout");
+                await Press("Cancel");
+                await Assert.That(report.IsEffectivelyVisible).IsFalse();
+                await Assert.That(shared).IsNull();
+                await Press("Preview");
+                var original = report.Text;
+                journal.Append(LocalDiagnostics.Format(ErrorArea.Storage, new IOException("private")));
+                await Press("Share");
+                await Assert.That(shared).IsEqualTo(original);
+                await Press("Reset");
+                await Assert.That(saved).IsEqualTo("");
+                await Assert.That(report.IsEffectivelyVisible).IsFalse();
+                await Assert.That(journal.Folder).IsEqualTo(root.FullName);
+                await Assert.That(new LocalDiagnostics(root.FullName, _ => { }, folder).Preview()).Contains("Storage Storage");
+            }
+            finally { window.Close(); root.Delete(true); }
+
+            async Task Press(string action)
+            {
+                var button = FindControlByAutomationId<Button>(view, "Diagnostics" + action);
+                window.UpdateLayout();
+                button.BringIntoView();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                await Assert.That(button.IsEffectivelyVisible && button.IsEffectivelyEnabled).IsTrue();
+                if (action == "Share") SaveConnectFrame(window, $"diagnostics-{width}");
+                Click(window, button);
+                await Assert.That(await TestHelpers.WaitUntilAsync(
+                    () => button.IsEffectivelyEnabled, TimeSpan.FromSeconds(5))).IsTrue();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Test]
+    [Arguments(360)]
+    [Arguments(1000)]
     public async Task RepositoryConnectionProgress_StaysVisibleUntilLocalListAndRetriesOnlyFailedStage(int width)
     {
         var builder = Environment.GetEnvironmentVariable("UNLIMOTION_RENDER_SETTINGS_ICON") == "1"
