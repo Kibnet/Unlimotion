@@ -380,7 +380,7 @@ public class MainControlResetFiltersUiTests
     [Arguments(true)]
     public async Task AllTasksTimeFilter_KeepsPathsToMatchingLeavesAndResetsIndependently(bool compact)
     {
-        await using var session = HeadlessUnitTestSession.StartNew(typeof(App));
+        await using var session = SafeHeadlessUnitTestSession.StartNew(typeof(App));
         await session.DispatchAsync(async () =>
         {
             await using var fixture = new MainWindowViewModelFixture();
@@ -434,6 +434,15 @@ public class MainControlResetFiltersUiTests
                 Dispatcher.UIThread.RunJobs();
                 var branch = vm.CurrentAllTasksItems.Single(w => w.TaskItem.Id == MainWindowViewModelFixture.RootTask2Id);
                 await Assert.That(branch.SubTasks.Single().TaskItem.Id).IsEqualTo(shared.Id);
+                var owner = Environment.CurrentManagedThreadId;
+                var wrongThread = false;
+                ((System.Collections.Specialized.INotifyCollectionChanged)branch.SubTasks).CollectionChanged +=
+                    (_, _) => wrongThread |= Environment.CurrentManagedThreadId != owner;
+                await Task.Run(() => sibling.PlannedEndDateTime = DateTime.Today.AddDays(-1));
+                Dispatcher.UIThread.RunJobs();
+                await Assert.That(wrongThread).IsFalse();
+                await Assert.That(branch.SubTasks.Count).IsEqualTo(2);
+                sibling.PlannedEndDateTime = null;
                 sibling.PlannedBeginDateTime = DateTime.Today;
                 sibling.PlannedEndDateTime = DateTime.Today.AddDays(1);
                 Dispatcher.UIThread.RunJobs();

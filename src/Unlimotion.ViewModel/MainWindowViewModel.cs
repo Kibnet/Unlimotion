@@ -1135,13 +1135,12 @@ namespace Unlimotion.ViewModel
 
             // One shared projection for all tree levels. Do not subscribe to the
             // entire graph on startup or keep tracking it after a reset.
-            var allTasksTimeFilter = ObserveTimeSelection(AllTasksTimeFilters)
+            var timePaths = ObserveTimeSelection(AllTasksTimeFilters)
                 .Select(selected => selected.Length == 0
                     ? Observable.Return<Func<TaskItemViewModel, bool>>(static _ => true)
                     : ObserveTimePaths(taskRepository.Tasks, selected, allTasksStatusFilter, emojiExcludeFilter))
-                .Switch()
-                .Replay(1);
-            allTasksTimeFilter.Connect().AddToDispose(connectionDisposableList);
+                .Switch();
+            var allTasksTimeFilter = new System.Reactive.Subjects.ReplaySubject<Func<TaskItemViewModel, bool>>(1);
 
             var durationFilter = DurationFilters.ToObservableChangeSet()
                 .AutoRefreshOnObservable(filter => filter.WhenAnyValue(e => e.ShowTasks))
@@ -1351,9 +1350,18 @@ namespace Unlimotion.ViewModel
                 ? StartupTaskPage.ResetThreshold : 1;
             await BindRootProjectionOnOwner(ownerThreadId =>
             {
+                // Expanded branches subscribe directly. Deliver the shared predicate
+                // on their owner thread even when a file reload changed the dates.
+                var ownerScheduler = RootUiDeliveryScheduler ?? RxSchedulers.MainThreadScheduler;
+                (ownerThreadId == null
+                    ? timePaths
+                    : DeliverRootProjection(timePaths, ownerScheduler, ownerThreadId.Value))
+                    .Subscribe(allTasksTimeFilter)
+                    .AddToDispose(connectionDisposableList);
+                allTasksTimeFilter.AddToDispose(connectionDisposableList);
                 (ownerThreadId == null
                     ? rootChanges.ObserveOn(CurrentThreadScheduler.Instance)
-                    : DeliverRootProjection(rootChanges, RootUiDeliveryScheduler ?? RxSchedulers.MainThreadScheduler, ownerThreadId.Value, RootDeliveryTrace))
+                    : DeliverRootProjection(rootChanges, ownerScheduler, ownerThreadId.Value, RootDeliveryTrace))
                     .Bind(rootItems, new SortedObservableCollectionAdaptor<TaskWrapperViewModel, string>(resetThreshold))
                     .Subscribe(changes =>
                     {
