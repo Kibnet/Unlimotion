@@ -190,6 +190,8 @@ jobs:
         if ($context.tasksPath -ne $taskPath -or $context.sourceKind -ne 'explicitTasks') {
           throw 'Installed CLI context did not resolve the explicit temporary task directory.'
         }
+    - name: Test public verification offline
+      run: python -m unittest discover -s eng/nuget-release -p "test_packages.py"
     - name: Check package contracts
       run: python eng/nuget-release/packages.py validate
     - name: Compare with existing public versions
