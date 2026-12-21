@@ -122,6 +122,9 @@
                                     AutomationProperties.AutomationId="SettingsBusyStatus">
                                 <StackPanel Spacing="4">
                                     <TextBlock Text="{Binding Settings.SourceBusyStatusText}" TextWrapping="Wrap"/>
+                                    <ProgressBar Height="4" IsIndeterminate="{Binding Settings.IsConnectingRepository}"
+                                                 IsVisible="{Binding Settings.IsConnectingRepository}"
+                                                 AutomationProperties.AutomationId="RepositoryConnectionProgress"/>
                                     <TextBlock Text="{DynamicResource SettingsSourceBusyHint}" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>

@@ -30,3 +30,12 @@ public enum BackupStatusState
     Error = 4,
     ConflictResolution = 5
 }
+
+public enum RepositoryConnectionStage
+{
+    None,
+    Checking,
+    Receiving,
+    Sending,
+    Loading
+}

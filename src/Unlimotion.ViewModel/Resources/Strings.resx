@@ -106,6 +106,13 @@
   <data name="ConnectHint" xml:space="preserve"><value>After changing address or credentials, click "Connect".</value></data>
   <data name="ConnectRepository" xml:space="preserve"><value>Connect repository</value></data>
   <data name="ConnectStorageFailed" xml:space="preserve"><value>Could not connect task storage: {0}{1}</value></data>
+  <data name="RepositoryReceiving" xml:space="preserve"><value>Receiving repository data…</value></data>
+  <data name="RepositorySending" xml:space="preserve"><value>Sending local tasks to the repository…</value></data>
+  <data name="RepositoryLoadingList" xml:space="preserve"><value>Loading the local task list…</value></data>
+  <data name="RepositoryListLoadFailed" xml:space="preserve"><value>Repository connected. Could not load the task list.</value></data>
+  <data name="RetryRepositoryConnection" xml:space="preserve"><value>Retry connection</value></data>
+  <data name="RetryRepositoryList" xml:space="preserve"><value>Reload task list</value></data>
+  <data name="RepositoryConnectionFailed" xml:space="preserve"><value>Could not connect. Check the network, repository address and access permissions.</value></data>
   <data name="ConnectingRepository" xml:space="preserve"><value>Connecting repository...</value></data>
   <data name="ContainingTasks" xml:space="preserve"><value>Containing tasks:</value></data>
   <data name="CopyPublicKey" xml:space="preserve"><value>Copy public key</value></data>

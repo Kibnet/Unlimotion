@@ -106,6 +106,13 @@
   <data name="ConnectHint" xml:space="preserve"><value>После изменения адреса или входа нажмите "Подключить".</value></data>
   <data name="ConnectRepository" xml:space="preserve"><value>Подключить репозиторий</value></data>
   <data name="ConnectStorageFailed" xml:space="preserve"><value>Не удалось подключить хранилище задач: {0}{1}</value></data>
+  <data name="RepositoryReceiving" xml:space="preserve"><value>Получаем данные из репозитория…</value></data>
+  <data name="RepositorySending" xml:space="preserve"><value>Отправляем локальные задачи в репозиторий…</value></data>
+  <data name="RepositoryLoadingList" xml:space="preserve"><value>Загружаем локальный список задач…</value></data>
+  <data name="RepositoryListLoadFailed" xml:space="preserve"><value>Репозиторий подключён. Не удалось загрузить список задач.</value></data>
+  <data name="RetryRepositoryConnection" xml:space="preserve"><value>Повторить подключение</value></data>
+  <data name="RetryRepositoryList" xml:space="preserve"><value>Загрузить список повторно</value></data>
+  <data name="RepositoryConnectionFailed" xml:space="preserve"><value>Не удалось подключиться. Проверьте сеть, адрес репозитория и права доступа.</value></data>
   <data name="ConnectingRepository" xml:space="preserve"><value>Подключение репозитория...</value></data>
   <data name="ContainingTasks" xml:space="preserve"><value>Содержащие задачи:</value></data>
   <data name="CopyPublicKey" xml:space="preserve"><value>Копировать публичный ключ</value></data>
